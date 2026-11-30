@@ -463,6 +463,7 @@ public class MirthWebServer extends Server {
         
         return apiServletContextHandler;
     }
+        
      /**
      * Creates the session handler for the REST API. The SameSite attribute of the session cookie
      * can be set with "server.api.sessioncookie.samesite" (None, Lax or Strict). If the property is
@@ -486,6 +487,7 @@ public class MirthWebServer extends Server {
 
         return sessionHandler;
     }
+    
     private void addApiServlets(HandlerList handlers, ServletContextHandler apiServletContextHandler, String contextPath, String baseAPI, boolean apiAllowHTTP, Version version, PropertiesConfiguration mirthProperties) {
         Version apiVersion = version;
         if (apiVersion == null) {

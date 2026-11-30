@@ -52,6 +52,7 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.core.config.Configurator;
+import org.eclipse.jetty.http.HttpCookie;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpVersion;
 import org.eclipse.jetty.http.MimeTypes;
@@ -449,7 +450,7 @@ public class MirthWebServer extends Server {
         // Create the servlet handler for the API
     	ServletContextHandler apiServletContextHandler = new ServletContextHandler();
         apiServletContextHandler.setMaxFormContentSize(0);
-        apiServletContextHandler.setSessionHandler(new SessionHandler());
+        apiServletContextHandler.setSessionHandler(createApiSessionHandler(mirthProperties));
         apiServletContextHandler.setContextPath(contextPath + baseAPI + apiPath);
         apiServletContextHandler.addFilter(new FilterHolder(new ApiOriginFilter(mirthProperties)), "/*", EnumSet.of(DispatcherType.REQUEST));
         apiServletContextHandler.addFilter(new FilterHolder(new ClickjackingFilter(mirthProperties)), "/*", EnumSet.of(DispatcherType.REQUEST));
@@ -462,7 +463,29 @@ public class MirthWebServer extends Server {
         
         return apiServletContextHandler;
     }
-    
+     /**
+     * Creates the session handler for the REST API. The SameSite attribute of the session cookie
+     * can be set with "server.api.sessioncookie.samesite" (None, Lax or Strict). If the property is
+     * blank, the cookie is sent without a SameSite attribute, as before.
+     *
+     * SameSite=None is required when a web client using the API is embedded in an iframe of
+     * another site (allowed via server.api.contentsecuritypolicy). Browsers then reject the cookie
+     * unless it is also Secure, which is the case for HTTPS connectors.
+     */
+    private SessionHandler createApiSessionHandler(PropertiesConfiguration mirthProperties) {
+        SessionHandler sessionHandler = new SessionHandler();
+        String sameSite = StringUtils.trimToEmpty(mirthProperties.getString("server.api.sessioncookie.samesite", ""));
+
+        if (!sameSite.isEmpty()) {
+            try {
+                sessionHandler.setSameSite(HttpCookie.SameSite.valueOf(sameSite.toUpperCase()));
+            } catch (IllegalArgumentException e) {
+                logger.warn("Invalid value \"" + sameSite + "\" for server.api.sessioncookie.samesite, expected None, Lax or Strict. The SameSite attribute will not be set.");
+            }
+        }
+
+        return sessionHandler;
+    }
     private void addApiServlets(HandlerList handlers, ServletContextHandler apiServletContextHandler, String contextPath, String baseAPI, boolean apiAllowHTTP, Version version, PropertiesConfiguration mirthProperties) {
         Version apiVersion = version;
         if (apiVersion == null) {

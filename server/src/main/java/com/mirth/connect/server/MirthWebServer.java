@@ -27,6 +27,7 @@ import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.zip.GZIPOutputStream;
 
@@ -463,15 +464,14 @@ public class MirthWebServer extends Server {
         
         return apiServletContextHandler;
     }
-        
-     /**
+
+    /**
      * Creates the session handler for the REST API. The SameSite attribute of the session cookie
      * can be set with "server.api.sessioncookie.samesite" (None, Lax or Strict). If the property is
      * blank, the cookie is sent without a SameSite attribute, as before.
      *
-     * SameSite=None is required when a web client using the API is embedded in an iframe of
-     * another site (allowed via server.api.contentsecuritypolicy). Browsers then reject the cookie
-     * unless it is also Secure, which is the case for HTTPS connectors.
+     * Browsers only accept SameSite=None together with Secure, so the cookie is always marked
+     * Secure in that case, also when TLS is terminated by a proxy in front of an HTTP connector.
      */
     private SessionHandler createApiSessionHandler(PropertiesConfiguration mirthProperties) {
         SessionHandler sessionHandler = new SessionHandler();
@@ -479,9 +479,13 @@ public class MirthWebServer extends Server {
 
         if (!sameSite.isEmpty()) {
             try {
-                sessionHandler.setSameSite(HttpCookie.SameSite.valueOf(sameSite.toUpperCase()));
+                HttpCookie.SameSite value = HttpCookie.SameSite.valueOf(sameSite.toUpperCase(Locale.ROOT));
+                sessionHandler.setSameSite(value);
+                if (value == HttpCookie.SameSite.NONE) {
+                    sessionHandler.getSessionCookieConfig().setSecure(true);
+                }
             } catch (IllegalArgumentException e) {
-                logger.warn("Invalid value \"" + sameSite + "\" for server.api.sessioncookie.samesite, expected None, Lax or Strict. The SameSite attribute will not be set.");
+                logger.error("Invalid value \"" + sameSite + "\" for server.api.sessioncookie.samesite, expected None, Lax or Strict. The SameSite attribute will not be set.");
             }
         }
 

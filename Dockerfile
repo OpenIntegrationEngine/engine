@@ -9,7 +9,7 @@
 #      1b. Build the application
 # 2. Runner Stage: Creates a lightweight image that runs the application using the JRE.
 
-FROM ubuntu:noble-20251013 AS builder
+FROM ubuntu:noble-20261110 AS builder
 WORKDIR /app
 # sdkman requires bash
 SHELL ["/bin/bash", "-c"]

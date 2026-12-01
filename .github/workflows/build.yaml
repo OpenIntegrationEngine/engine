@@ -141,7 +141,7 @@ jobs:
           $testExit = $LASTEXITCODE
           Stop-Job $server
           "::group::Server output"
-          Receive-Job $server 2>&1 | Out-String
+          Receive-Job $server -ErrorAction Continue 2>&1 | Out-String
           "::endgroup::"
           exit $testExit
 

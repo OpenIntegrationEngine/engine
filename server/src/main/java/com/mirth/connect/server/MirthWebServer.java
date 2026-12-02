@@ -472,8 +472,10 @@ public class MirthWebServer extends Server {
      *
      * Browsers only accept SameSite=None together with Secure, so the cookie is always marked
      * Secure in that case, also when TLS is terminated by a proxy in front of an HTTP connector.
+     *
+     * Package-private and static so it can be unit tested without starting the web server.
      */
-    private SessionHandler createApiSessionHandler(PropertiesConfiguration mirthProperties) {
+    static SessionHandler createApiSessionHandler(PropertiesConfiguration mirthProperties) {
         SessionHandler sessionHandler = new SessionHandler();
         String sameSite = StringUtils.trimToEmpty(mirthProperties.getString("server.api.sessioncookie.samesite", ""));
 
@@ -485,7 +487,7 @@ public class MirthWebServer extends Server {
                     sessionHandler.getSessionCookieConfig().setSecure(true);
                 }
             } catch (IllegalArgumentException e) {
-                logger.error("Invalid value \"" + sameSite + "\" for server.api.sessioncookie.samesite, expected None, Lax or Strict. The SameSite attribute will not be set.");
+                LogManager.getLogger(MirthWebServer.class).error("Invalid value \"" + sameSite + "\" for server.api.sessioncookie.samesite, expected None, Lax or Strict. The SameSite attribute will not be set.");
             }
         }
 

@@ -338,8 +338,20 @@ public class DefaultChannelController extends ChannelController {
         }
     }
 
+    /**
+     * Rejects a channel name that does not fit the CHANNEL.NAME column, before anything is written.
+     * Otherwise the insert fails in the database, and that error cannot be returned to the client.
+     */
+    static void validateChannelName(String name) throws ControllerException {
+        if (StringUtils.length(name) > Channel.MAX_NAME_LENGTH) {
+            throw new ControllerException("Channel name must be at most " + Channel.MAX_NAME_LENGTH + " characters");
+        }
+    }
+
     @Override
     public synchronized boolean updateChannel(Channel channel, ServerEventContext context, boolean override, Calendar dateStartEdit) throws ControllerException {
+        validateChannelName(channel.getName());
+
         // Extract metadata and then clear it from the channel model so it won't be stored in the database
     	ChannelExportData exportData = channel.getExportData();
         channel.clearExportData();

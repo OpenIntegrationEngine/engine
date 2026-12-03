@@ -462,7 +462,11 @@ public class MirthWebServer extends Server {
 
         TrustedProxyCustomizer(String[] proxies) {
             for (String proxy : proxies) {
-                trusted.add(proxy.trim());
+                try {
+                    trusted.add(proxy.trim());
+                } catch (IllegalArgumentException e) {
+                    LogManager.getLogger(MirthWebServer.class).error("Invalid value \"" + proxy.trim() + "\" in server.api.trustedproxies, expected an IP address, CIDR block or range. It will be ignored.");
+                }
             }
         }
 

@@ -64,6 +64,14 @@ public class MirthWebServerTrustedProxyTest {
         assertEquals("127.0.0.1 false", sendForwardedRequest("10.0.0.0/8"));
     }
 
+    @Test
+    // assert that an invalid entry is skipped instead of stopping the connector from starting
+    public void testInvalidEntryIsSkipped() throws Exception {
+        assertEquals("127.0.0.1 false", sendForwardedRequest("172.30.0.10x"));
+        assertEquals("127.0.0.1 false", sendForwardedRequest("proxy.example.com"));
+        assertEquals("10.0.0.5 true", sendForwardedRequest("172.30.0.10x, 127.0.0.1"));
+    }
+
     private String sendForwardedRequest(String trustedProxies) throws Exception {
         PropertiesConfiguration mirthProperties = PropertiesConfigurationUtil.create();
         if (trustedProxies != null) {

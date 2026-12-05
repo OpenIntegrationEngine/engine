@@ -19,6 +19,7 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -50,6 +51,7 @@ import com.mirth.connect.donkey.server.channel.DispatchResult;
 import com.mirth.connect.donkey.server.event.EventDispatcher;
 import com.mirth.connect.donkey.testing.StaticOverride;
 import com.mirth.connect.plugins.httpauth.basic.BasicHttpAuthProperties;
+import com.mirth.connect.plugins.httpauth.digest.DigestHttpAuthProperties;
 import com.mirth.connect.server.controllers.ConfigurationController;
 import com.mirth.connect.server.controllers.ControllerFactory;
 import com.mirth.connect.server.controllers.EventController;
@@ -164,6 +166,12 @@ public class HttpReceiverRequestTest {
         assertPathPassedThrough("/a%5Cb");
         // An escape that is not valid UTF-8 is passed through too
         assertPathPassedThrough("/%E9");
+        // So are an incomplete UTF-8 sequence, a %u escape and escaped control characters
+        assertPathPassedThrough("/%C3");
+        assertPathPassedThrough("/%u0041");
+        assertPathPassedThrough("/a%0Ab");
+        assertPathPassedThrough("/a%7Fb");
+        assertPathPassedThrough("/a%25b");
 
         Map<String, Object> sourceMap = dispatched("POST /%C3%A9?n=%C3%A9 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
         assertEquals("/%C3%A9", sourceMap.get("contextPath"));
@@ -180,6 +188,20 @@ public class HttpReceiverRequestTest {
         assertPathPassedThrough("//a//b");
         assertPathPassedThrough("/a;p=1/b;q=2");
         assertPathPassedThrough("/a\\b");
+        // Other characters that a URL may only carry encoded are passed through as sent too
+        for (String character : new String[] { "\"", "<", ">", "{", "}", "|", "^", "`", "[", "]" }) {
+            assertPathPassedThrough("/a" + character + "b");
+        }
+    }
+
+    @Test
+    public void testUnencodedPunctuationInTheQueryIsPassedThrough() throws Exception {
+        start(new HttpReceiverProperties());
+
+        Map<String, Object> sourceMap = dispatched("POST /a?msh=MSH|^~\\&x={\"a\":[1]} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertEquals("/a?msh=MSH|^~\\&x={\"a\":[1]}", sourceMap.get("uri"));
+        assertEquals("msh=MSH|^~\\&x={\"a\":[1]}", sourceMap.get("query"));
+        assertEquals("{msh=[MSH|^~\\], x=[{\"a\":[1]}]}", sortedParameters(sourceMap));
     }
 
     @Test
@@ -211,6 +233,15 @@ public class HttpReceiverRequestTest {
         assertRejected(400, "POST /../b HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
         assertRejected(400, "POST /a%00b HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
         assertRejected(400, "POST /a%zz HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertRejected(400, "POST /a/..;/b HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertRejected(400, "POST /a b HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        // A path that climbs above the root through an encoded slash
+        assertRejected(400, "POST /..%2Fb HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        // A URL that carries a user name and password
+        assertRejected(400, "POST http://user:pw@example.com/a HTTP/1.1\r\nHost: example.com\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        // A byte above 127 that is not part of a UTF-8 character, in the path or the query
+        assertRejected(400, "POST /é HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertRejected(400, "POST /a?q=é HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
     }
 
     /**
@@ -250,6 +281,36 @@ public class HttpReceiverRequestTest {
         assertEquals("{connection=[close], content-length=[0], host=[a, b]}", sortedHeaders(sourceMap));
     }
 
+    /**
+     * Jetty only checks that an HTTP/1.1 request has a Host header and that a port in it is a
+     * number. These record what the listener does with a value that is not a host name, not what it
+     * should do.
+     */
+    @Test
+    public void testHostHeaderThatIsNotAHostName() throws Exception {
+        start(new HttpReceiverProperties());
+
+        // Without a value the URL falls back to the address the request arrived on
+        Map<String, Object> sourceMap = dispatched("POST /a HTTP/1.1\r\nHost:\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertEquals("http://127.0.0.1:" + receiver.port() + "/a", sourceMap.get("url"));
+        assertEquals("{connection=[close], content-length=[0], host=[]}", sortedHeaders(sourceMap));
+
+        assertEquals("http://a b/a", dispatched("POST /a HTTP/1.1\r\nHost: a b\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").get("url"));
+        assertEquals("http://a, b/a", dispatched("POST /a HTTP/1.1\r\nHost: a, b\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").get("url"));
+        assertEquals("http://user@a/a", dispatched("POST /a HTTP/1.1\r\nHost: user@a\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").get("url"));
+
+        // The same Host header twice
+        sourceMap = dispatched("POST /a HTTP/1.1\r\nHost: a\r\nHost: a\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertEquals("http://a/a", sourceMap.get("url"));
+        assertEquals("{connection=[close], content-length=[0], host=[a, a]}", sortedHeaders(sourceMap));
+
+        // The host is reported in the case it was sent in
+        assertEquals("http://LOCALHOST:8080/a", dispatched("POST /a HTTP/1.1\r\nHost: LOCALHOST:8080\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").get("url"));
+
+        assertRejected(400, "POST /a HTTP/1.1\r\nHost: a:b\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertRejected(400, "POST /a HTTP/1.1\r\nHost: localhost:99999\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+    }
+
     @Test
     public void testAmbiguousFramingIsRejected() throws Exception {
         start(new HttpReceiverProperties());
@@ -282,6 +343,29 @@ public class HttpReceiverRequestTest {
     }
 
     @Test
+    public void testHeadersLargerThanTheHeaderSizeAreRejected() throws Exception {
+        start(new HttpReceiverProperties());
+
+        assertRejected(431, "POST /a HTTP/1.1\r\nHost: localhost\r\nX-Long: " + StringUtils.repeat('h', 9000) + "\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+    }
+
+    @Test
+    public void testTwoRequestsOnOneConnection() throws Exception {
+        start(new HttpReceiverProperties());
+
+        HttpResult result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\n\r\n1POST /b HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\n" + CLOSE + "\r\n2");
+
+        // The first response is not followed by a close, and the second one comes after it
+        assertEquals(200, result.status);
+        assertNull(result.header("connection"));
+        assertTrue(result.bodyText(), result.bodyText().startsWith("ok-responseHTTP/1.1 200 OK\r\n"));
+        assertTrue(result.bodyText(), result.bodyText().endsWith("\r\n\r\nok-response"));
+        assertEquals(2, receiver.received.size());
+        assertEquals("1", receiver.received.get(0).getRawData());
+        assertEquals("2", receiver.received.get(1).getRawData());
+    }
+
+    @Test
     public void testBareLineFeedsAreAccepted() throws Exception {
         start(new HttpReceiverProperties());
 
@@ -303,6 +387,29 @@ public class HttpReceiverRequestTest {
         result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n" + CLOSE + "\r\n2;a=\"x\"\r\nhi\r\n0\r\n\r\n");
         assertEquals(200, result.status);
         assertEquals("hi", receiver.onlyMessage().getRawData());
+    }
+
+    /**
+     * Jetty 9 reads the lines around each chunk leniently. These bodies do not follow RFC 9112, which
+     * requires CRLF line endings and nothing between the chunk size and its extensions or line end.
+     */
+    @Test
+    public void testChunkedBodyWithLooseFramingIsDecoded() throws Exception {
+        start(new HttpReceiverProperties());
+
+        String[] bodies = {
+                // Line feeds without carriage returns, after every line or after the chunk data only
+                "2\nhi\n0\n\n", "2\r\nhi\n0\r\n\r\n",
+                // A space after the chunk size
+                "2 \r\nhi\r\n0\r\n\r\n",
+                // A chunk extension with no name, and a quoted one that is never closed
+                "2;\r\nhi\r\n0\r\n\r\n", "2;a=\"x\r\nhi\r\n0\r\n\r\n" };
+        for (String body : bodies) {
+            receiver.received.clear();
+            HttpResult result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n" + CLOSE + "\r\n" + body);
+            assertEquals(body, 200, result.status);
+            assertEquals(body, "hi", receiver.onlyMessage().getRawData());
+        }
     }
 
     /**
@@ -342,6 +449,13 @@ public class HttpReceiverRequestTest {
         HttpResult result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\nContent-Length: 2\r\n" + CLOSE + "\r\nhi");
 
         // The body has arrived, so no interim response is sent
+        assertEquals(Collections.emptyList(), result.interim);
+        assertEquals(200, result.status);
+        assertEquals("hi", receiver.onlyMessage().getRawData());
+
+        // Nor to an HTTP/1.0 client, which would not understand one
+        receiver.received.clear();
+        result = send("POST /a HTTP/1.0\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\nhi");
         assertEquals(Collections.emptyList(), result.interim);
         assertEquals(200, result.status);
         assertEquals("hi", receiver.onlyMessage().getRawData());
@@ -428,6 +542,34 @@ public class HttpReceiverRequestTest {
         assertEquals("cafÃ©", headers.getHeader("x-u"));
     }
 
+    /**
+     * Jetty keeps a table of common header values and gives the channel its own spelling of one
+     * when a header matches it in any case. Values that are not in the table arrive as sent.
+     */
+    @Test
+    public void testWellKnownHeaderValuesAreReportedInJettysSpelling() throws Exception {
+        start(new HttpReceiverProperties());
+
+        assertEquals("text/plain; charset=UTF-8", contentTypeSeenByTheChannel("text/plain; charset=UTF-8"));
+        assertEquals("text/plain; charset=UTF-8", contentTypeSeenByTheChannel("text/plain; charset=utf-8"));
+        assertEquals("text/plain; charset=UTF-8", contentTypeSeenByTheChannel("TEXT/PLAIN; CHARSET=UTF-8"));
+        assertEquals("application/json;charset=UTF-8", contentTypeSeenByTheChannel("application/json;charset=utf-8"));
+        assertEquals("text/xml; charset=ISO-8859-1", contentTypeSeenByTheChannel("text/xml; charset=iso-8859-1"));
+
+        assertEquals("application/hl7-v2; charset=utf-8", contentTypeSeenByTheChannel("application/hl7-v2; charset=utf-8"));
+        assertEquals("Application/XML; Charset=Utf-8", contentTypeSeenByTheChannel("Application/XML; Charset=Utf-8"));
+
+        Map<String, Object> sourceMap = dispatched("POST /a HTTP/1.1\r\nHost: localhost\r\nCache-Control: NO-CACHE\r\nContent-Length: 0\r\nConnection: Close\r\n\r\n");
+        assertEquals("{cache-control=[no-cache], connection=[close], content-length=[0], host=[localhost]}", sortedHeaders(sourceMap));
+    }
+
+    private String contentTypeSeenByTheChannel(String contentType) throws Exception {
+        receiver.received.clear();
+        HttpResult result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nContent-Type: " + contentType + "\r\nContent-Length: 2\r\n" + CLOSE + "\r\nhi");
+        assertEquals(contentType, 200, result.status);
+        return ((MessageHeaders) receiver.onlyMessage().getSourceMap().get("headers")).getHeader("content-type");
+    }
+
     @Test
     public void testMethodsArePassedThroughAsSent() throws Exception {
         start(new HttpReceiverProperties());
@@ -487,6 +629,13 @@ public class HttpReceiverRequestTest {
 
         assertRejected(404, "POST /other HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
         assertRejected(404, "POST /CTX/x HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertRejected(404, "POST /ctxx HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertRejected(404, "POST //ctx/x HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertRejected(404, "POST /ctx/../other HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+
+        // The context path is matched after decoding, so an encoded slash ends it too
+        sourceMap = dispatched("POST /ctx%2Fx HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertEquals("/ctx%2Fx", sourceMap.get("contextPath"));
     }
 
     @Test
@@ -508,6 +657,17 @@ public class HttpReceiverRequestTest {
         assertFallsThrough("HEAD /ctx/static HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
         assertFallsThrough("GET /ctx/static?x=1 HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
         assertFallsThrough("GET /ctx/withq?k=w HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        // So does a path that only resembles the resource's
+        assertFallsThrough("GET /ctx/STATIC HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertFallsThrough("GET /ctx/staticx HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertFallsThrough("GET /ctx/static%5C HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertFallsThrough("GET /ctx/x/static HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+
+        // The path is matched after decoding
+        assertStaticResponse("static-value", "GET /ctx/st%61tic HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertStaticResponse("static-value", "GET /ctx%2Fstatic HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+
+        assertRejected(404, "GET /static HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
     }
 
     @Test
@@ -550,6 +710,29 @@ public class HttpReceiverRequestTest {
         assertFallsThrough("GET /ctx/dir/../secret.txt HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
         assertFallsThrough("GET /ctx/dir/%2e%2e/secret.txt HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
         assertFallsThrough("GET /ctx/dir/..%2Fsecret.txt HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertFallsThrough("GET /ctx/dir/..%5Csecret.txt HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertFallsThrough("GET /ctx/dir/sub/../../secret.txt HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertFallsThrough("GET /ctx/DIR/file.txt HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertFallsThrough("GET /ctx/dirx/file.txt HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+    }
+
+    @Test
+    public void testFileStaticResource() throws Exception {
+        File file = temporaryFolder.newFile("doc.txt");
+        Files.write(file.toPath(), "doc-content".getBytes(StandardCharsets.UTF_8));
+
+        HttpReceiverProperties properties = new HttpReceiverProperties();
+        properties.setContextPath("/ctx");
+        properties.setStaticResources(Collections.singletonList(new HttpStaticResource("/doc", HttpStaticResource.ResourceType.FILE, file.getAbsolutePath(), "text/plain")));
+        start(properties);
+
+        assertStaticResponse("doc-content", "GET /ctx/doc HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertStaticResponse("doc-content", "GET /ctx/doc/ HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+
+        assertFallsThrough("GET /ctx/doc/x HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertFallsThrough("GET /ctx/DOC HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertFallsThrough("GET /ctx/doc.txt HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertFallsThrough("POST /ctx/doc HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
     }
 
     @Test
@@ -583,6 +766,75 @@ public class HttpReceiverRequestTest {
         assertEquals(401, send("POST /ctx/x HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").status);
         // A request outside the context path is challenged too
         assertEquals(401, send("POST /other HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").status);
+        // So is the context root without its slash, which is only redirected once authenticated
+        assertEquals(401, send("POST /ctx HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").status);
+        assertEquals(302, send("POST /ctx HTTP/1.1\r\nHost: localhost\r\nAuthorization: Basic dXNlcjpwYXNz\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").status);
+        assertTrue(receiver.received.isEmpty());
+    }
+
+    @Test
+    public void testBasicAuthenticationHeaderForms() throws Exception {
+        start(basicAuthProperties());
+
+        // The scheme name is matched in any case, and extra spaces after it are ignored
+        dispatched("POST /a HTTP/1.1\r\nHost: localhost\r\nAuthorization: basic dXNlcjpwYXNz\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        dispatched("POST /a HTTP/1.1\r\nHost: localhost\r\nAuthorization: BASIC  dXNlcjpwYXNz\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+
+        // No credentials, not Base64, another scheme, an empty password, an empty user name
+        for (String authorization : new String[] { "Basic", "Basic !!!", "Bearer dXNlcjpwYXNz", "Basic dXNlcjo=", "Basic OnBhc3M=" }) {
+            receiver.received.clear();
+            HttpResult result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nAuthorization: " + authorization + "\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+            assertEquals(authorization, 401, result.status);
+            assertEquals(authorization, "Basic realm=\"Test Realm\"", result.header("www-authenticate"));
+            assertTrue(authorization, receiver.received.isEmpty());
+        }
+    }
+
+    @Test
+    public void testDigestAuthentication() throws Exception {
+        start(digestAuthProperties());
+
+        HttpResult result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertEquals(401, result.status);
+        assertTrue(result.header("www-authenticate"), result.header("www-authenticate").startsWith("Digest "));
+        assertTrue(result.header("www-authenticate"), result.header("www-authenticate").contains("realm=\"Test Realm\""));
+        assertTrue(receiver.received.isEmpty());
+
+        // The placeholders are the user name, realm, nonce, URI, response and opaque value. Clients
+        // differ in how they quote and space the directives.
+        String[] templates = {
+                "Digest username=\"%s\", realm=\"%s\", nonce=\"%s\", uri=\"%s\", response=\"%s\", opaque=\"%s\"",
+                "Digest username=\"%s\",realm=\"%s\",nonce=\"%s\",uri=\"%s\",response=\"%s\",opaque=\"%s\"",
+                "Digest username='%s', realm='%s', nonce='%s', uri='%s', response='%s', opaque='%s'",
+                "Digest username=%s, realm=\"%s\", nonce=%s, uri=%s, response=%s, opaque=%s",
+                "Digest  username = \"%s\" , realm = \"%s\" , nonce = \"%s\" , uri = \"%s\" , response = \"%s\" , opaque = \"%s\"",
+                "DIGEST USERNAME=\"%s\", REALM=\"%s\", NONCE=\"%s\", URI=\"%s\", RESPONSE=\"%s\", OPAQUE=\"%s\"",
+                "Digest username=\"%s\", realm=\"%s\", nonce=\"%s\", uri=\"%s\", response=\"%s\", opaque=\"%s\", extra=\"a, b=c\"" };
+        for (String template : templates) {
+            assertEquals(template, 200, sendWithDigest(template, "user", "user", "pass", "/a").status);
+            assertEquals(template, 1, receiver.received.size());
+        }
+
+        // A quote in the user name can be sent as it is or escaped with a backslash
+        String standard = templates[0];
+        assertEquals(200, sendWithDigest(standard, "o'neil", "o'neil", "pa\"ss", "/a").status);
+        assertEquals(200, sendWithDigest(standard, "o\\'neil", "o'neil", "pa\"ss", "/a").status);
+
+        result = sendWithDigest(standard, "user", "user", "wrong", "/a");
+        assertEquals(401, result.status);
+        assertTrue(result.header("www-authenticate"), result.header("www-authenticate").startsWith("Digest "));
+        assertTrue(receiver.received.isEmpty());
+
+        assertEquals(401, sendWithDigest(standard, "nobody", "nobody", "pass", "/a").status);
+        // The URI directive has to be the one requested
+        assertEquals(401, sendWithDigest(standard, "user", "user", "pass", "/b").status);
+        assertTrue(receiver.received.isEmpty());
+
+        // A nonce the listener did not issue is answered with a new challenge marked stale
+        String response = md5(md5("user:Test Realm:pass") + ":made-up:" + md5("POST:/a"));
+        result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nAuthorization: " + String.format(standard, "user", "Test Realm", "made-up", "/a", response, "") + "\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertEquals(401, result.status);
+        assertTrue(result.header("www-authenticate"), result.header("www-authenticate").contains("stale=\"true\""));
         assertTrue(receiver.received.isEmpty());
     }
 
@@ -619,6 +871,42 @@ public class HttpReceiverRequestTest {
         HttpReceiverProperties properties = new HttpReceiverProperties();
         properties.setPluginProperties(pluginProperties);
         return properties;
+    }
+
+    private HttpReceiverProperties digestAuthProperties() {
+        DigestHttpAuthProperties auth = new DigestHttpAuthProperties();
+        auth.setRealm("Test Realm");
+        Map<String, String> credentials = new HashMap<String, String>();
+        credentials.put("user", "pass");
+        credentials.put("o'neil", "pa\"ss");
+        auth.setCredentialsMap(credentials);
+        Set<ConnectorPluginProperties> pluginProperties = new HashSet<ConnectorPluginProperties>();
+        pluginProperties.add(auth);
+        HttpReceiverProperties properties = new HttpReceiverProperties();
+        properties.setPluginProperties(pluginProperties);
+        return properties;
+    }
+
+    /**
+     * Asks the listener for a challenge, then sends a POST to /a that answers it as RFC 2069 does,
+     * without the quality-of-protection directives.
+     */
+    private HttpResult sendWithDigest(String template, String sentUsername, String username, String password, String uri) throws Exception {
+        String challenge = send("POST /a HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").header("www-authenticate");
+        String nonce = StringUtils.substringBetween(challenge, "nonce=\"", "\"");
+        String opaque = StringUtils.substringBetween(challenge, "opaque=\"", "\"");
+        String response = md5(md5(username + ":Test Realm:" + password) + ":" + nonce + ":" + md5("POST:" + uri));
+
+        receiver.received.clear();
+        return send("POST /a HTTP/1.1\r\nHost: localhost\r\nAuthorization: " + String.format(template, sentUsername, "Test Realm", nonce, uri, response, opaque) + "\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+    }
+
+    private static String md5(String text) throws Exception {
+        StringBuilder hex = new StringBuilder();
+        for (byte b : MessageDigest.getInstance("MD5").digest(text.getBytes(StandardCharsets.ISO_8859_1))) {
+            hex.append(String.format("%02x", b));
+        }
+        return hex.toString();
     }
 
     private void start(HttpReceiverProperties properties) throws Exception {

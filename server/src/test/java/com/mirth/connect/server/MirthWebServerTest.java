@@ -18,6 +18,7 @@ import java.io.InputStream;
 import java.math.BigInteger;
 import java.net.HttpURLConnection;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -90,6 +91,7 @@ public class MirthWebServerTest {
     public static void startServer() throws Exception {
         baseDir = temporaryFolder.getRoot();
         write("public_html/index.html", "<html>index</html>");
+        write("public_html/app.js", "var a;");
         write("public_html/installers/oie-launcher-windows.exe", "WINDOWS-INSTALLER");
         write("public_api_html/index.html", "<html>swagger ui</html>");
         write("client-lib/test.jar", "CLIENT-JAR");
@@ -170,6 +172,8 @@ public class MirthWebServerTest {
         assertEquals("18", result.header("Content-Length"));
 
         assertNull(request("GET", https + "/").header("Server"));
+
+        assertEquals("application/javascript", request("GET", https + "/app.js").header("Content-Type"));
     }
 
     @Test
@@ -181,19 +185,87 @@ public class MirthWebServerTest {
         assertEquals(405, request("POST", https + "/webstart/client-lib/test.jar").status);
         assertEquals(405, request("PUT", https + "/webstart/extensions/libs/myext/lib.jar").status);
         assertEquals(405, request("POST", https + "/javadocs/").status);
+
+        // The servlet in the root context answers the other methods wherever they are sent
+        assertEquals(200, request("OPTIONS", https + "/").status);
+        assertEquals(200, request("OPTIONS", https + "/webstart/client-lib/test.jar").status);
+        assertEquals(200, request("OPTIONS", https + "/javadocs/").status);
+        assertEquals("HTTP/1.1 501 Not Implemented", statusLine("localhost", "PATCH /index.html HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+        assertEquals("HTTP/1.1 501 Not Implemented", statusLine("localhost", "PATCH /webstart/client-lib/test.jar HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
     }
 
     /**
-     * The Administrator's client encodes a path parameter that contains a slash or a percent sign,
-     * such as a user or template name. The user servlet fails on the mocked controllers, so the
-     * answer is the API's 500; Jetty refusing the path would be a 400 without the API's headers.
+     * API clients put names in the path, as the command line client does with a user name, and
+     * encode the characters a path segment cannot hold. The user servlet fails on the mocked
+     * controllers, so a request that reaches it gets the API's 500, as the one for a plain name
+     * shows. Jetty refusing the path would be a 400 without the API's headers, and a name split in
+     * two at a slash matches no API resource, which is a 404.
      */
     @Test
     public void testApiPathParametersWithEncodedCharacters() throws Exception {
-        for (String path : new String[] { "/api/users/a%2Fb", "/api/users/a%25b" }) {
+        assertEquals(500, request("GET", https + "/api/users/plain", "X-Requested-With", "test").status);
+        assertEquals(404, request("GET", https + "/api/users/a/b", "X-Requested-With", "test").status);
+
+        // A slash, a percent sign, a backslash, a line feed, a vertical bar, and a byte that is not UTF-8
+        for (String path : new String[] { "/api/users/a%2Fb", "/api/users/a%25b", "/api/users/DOMAIN%5Cjsmith", "/api/users/a%0Ab", "/api/users/a%7Cb", "/api/users/%E9" }) {
             Result result = request("GET", https + path, "X-Requested-With", "test");
             assertEquals(path, 500, result.status);
             assertEquals(path, "DENY", result.header("X-Frame-Options"));
+        }
+
+        // Some clients, curl among them, send a backslash or a vertical bar as it is
+        for (String path : new String[] { "/api/users/DOMAIN\\jsmith", "/api/users/a|b" }) {
+            String statusLine = statusLine("localhost", "GET " + path + " HTTP/1.1\r\nHost: localhost\r\nX-Requested-With: test\r\nConnection: close\r\n\r\n");
+            assertTrue(path + ": " + statusLine, statusLine.startsWith("HTTP/1.1 500 "));
+        }
+    }
+
+    /**
+     * Request lines that a browser or the Administrator would not send. These record what the
+     * server does with them, not what it should do.
+     */
+    @Test
+    public void testUnusualRequestPaths() throws Exception {
+        // An encoded dot segment is resolved like a plain one, and a fragment is ignored
+        assertEquals("HTTP/1.1 200 OK", statusLine("localhost", "GET /javadocs/%2e%2e/index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+        assertEquals("HTTP/1.1 200 OK", statusLine("localhost", "GET /index.html#frag HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+
+        // An empty path segment is skipped when a file is looked up, so the file is served. On
+        // Windows it is not: Jetty takes the path for another name of the file and refuses it.
+        String emptySegmentStatusLine = File.separatorChar == '\\' ? "HTTP/1.1 404 Not Found" : "HTTP/1.1 200 OK";
+        assertEquals(emptySegmentStatusLine, statusLine("localhost", "GET //index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+        // It is not skipped when a context or an API resource is matched
+        assertEquals("HTTP/1.1 404 Not Found", statusLine("localhost", "GET /api//server/version HTTP/1.1\r\nHost: localhost\r\nX-Requested-With: test\r\nConnection: close\r\n\r\n"));
+        assertEquals("HTTP/1.1 404 Not Found", statusLine("localhost", "GET //api/server/version HTTP/1.1\r\nHost: localhost\r\nX-Requested-With: test\r\nConnection: close\r\n\r\n"));
+        assertEquals(404, request("GET", http + "//api/server/version", "X-Requested-With", "test").status);
+
+        // A %u escape is decoded, here to the i of index.html
+        assertEquals("HTTP/1.1 200 OK", statusLine("localhost", "GET /%u0069ndex.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+
+        // Nothing above a context's folder is served, however the path is written. The key store is
+        // in the folder above public_html. The backslash forms only mean anything on Windows, where
+        // a backslash separates folders.
+        for (String path : new String[] { "/../keystore.jks", "/%2e%2e/keystore.jks", "/..%2Fkeystore.jks", "/..%5Ckeystore.jks", "/..\\keystore.jks", "/javadocs/..%5C..%5C..%5Ckeystore.jks", "/webstart/client-lib/..%5Ckeystore.jks", "/..;/keystore.jks" }) {
+            String statusLine = statusLine("localhost", "GET " + path + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            assertTrue(path + ": " + statusLine, statusLine.startsWith("HTTP/1.1 400 ") || statusLine.startsWith("HTTP/1.1 404 "));
+        }
+
+        // A URL with a user name is rejected
+        assertTrue(statusLine("localhost", "GET https://user@localhost/index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").startsWith("HTTP/1.1 400 "));
+
+        // Two Host headers are accepted
+        assertEquals("HTTP/1.1 200 OK", statusLine("localhost", "GET /index.html HTTP/1.1\r\nHost: a\r\nHost: b\r\nConnection: close\r\n\r\n"));
+
+        // So is a full URL whose host differs from the Host header
+        assertEquals("HTTP/1.1 200 OK", statusLine("localhost", "GET https://other.example/index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+
+        // The plain HTTP connector treats paths and Host headers the same way
+        assertEquals(200, request("GET", http + "/javadocs/%2e%2e/index.html").status);
+        assertEquals(404, request("GET", http + "/..%5Ckeystore.jks").status);
+        try (Socket socket = new Socket("127.0.0.1", new URL(http).getPort())) {
+            socket.setSoTimeout(10000);
+            socket.getOutputStream().write("GET /index.html HTTP/1.1\r\nHost: a\r\nHost: b\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+            assertTrue(new String(IOUtils.toByteArray(socket.getInputStream()), StandardCharsets.ISO_8859_1).startsWith("HTTP/1.1 200 OK\r\n"));
         }
     }
 
@@ -215,6 +287,9 @@ public class MirthWebServerTest {
         // Climbing from the extensions context into client-lib is not served
         assertEquals(404, request("GET", https + "/webstart/extensions/libs/../client-lib/test.jar").status);
         assertEquals(404, request("GET", https + "/webstart/extensions/libs/%2e%2e/client-lib/test.jar").status);
+
+        // An encoded slash separates folders like a plain one
+        assertEquals("CLIENT-JAR", request("GET", https + "/webstart/client-lib%2Ftest.jar").bodyText());
     }
 
     @Test
@@ -229,6 +304,11 @@ public class MirthWebServerTest {
         result = request("GET", https + "/javadocs/pkg/");
         assertEquals(200, result.status);
         assertTrue(result.bodyText().contains("a.html"));
+
+        // A folder inside the context is redirected to its slash too
+        result = request("GET", https + "/javadocs/pkg");
+        assertEquals(302, result.status);
+        assertEquals(https + "/javadocs/pkg/", result.header("Location"));
     }
 
     @Test
@@ -326,6 +406,7 @@ public class MirthWebServerTest {
         assertEquals("HTTP/1.1 405 Method Not Allowed", statusLine("localhost", "TRACE /webstart.jnlp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
         assertEquals("HTTP/1.1 405 Method Not Allowed", statusLine("localhost", "TRACE /api/server/version HTTP/1.1\r\nHost: localhost\r\nX-Requested-With: test\r\nConnection: close\r\n\r\n"));
         assertEquals("HTTP/1.1 405 Method Not Allowed", statusLine("localhost", "TRACE / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+        assertEquals("HTTP/1.1 405 Method Not Allowed", statusLine("localhost", "TRACE /webstart/client-lib/test.jar HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
     }
 
     @Test
@@ -344,6 +425,12 @@ public class MirthWebServerTest {
         assertEquals("plain", request("GET", https + "/hello/plain.txt").bodyText());
         assertEquals(302, request("GET", https + "/hello").status);
         assertEquals(404, request("GET", https + "/hello/WEB-INF/web.xml").status);
+        assertEquals(404, request("GET", https + "/hello/WEB-INF%5Cweb.xml").status);
+        assertEquals(404, request("GET", https + "/hello/%57EB-INF/web.xml").status);
+        assertEquals(404, request("GET", https + "/hello/x/%2e%2e/WEB-INF/web.xml").status);
+
+        // The JSP servlet does not answer OPTIONS
+        assertEquals(405, request("OPTIONS", https + "/hello/index.jsp").status);
     }
 
     /**

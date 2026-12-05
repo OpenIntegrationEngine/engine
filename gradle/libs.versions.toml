@@ -172,8 +172,6 @@ jcifs-ng = { module = "eu.agno3.jcifs:jcifs-ng", version = "2.1.10" }
 jdom2 = { module = "org.jdom:jdom2", version = "2.0.6.1" }
 jersey-client = { module = "org.glassfish.jersey.core:jersey-client", version.ref = "jersey" }
 jersey-common = { module = "org.glassfish.jersey.core:jersey-common", version.ref = "jersey" }
-jersey-container-jetty-http = { module = "org.glassfish.jersey.containers:jersey-container-jetty-http", version.ref = "jersey" }
-jersey-container-jetty-servlet = { module = "org.glassfish.jersey.containers:jersey-container-jetty-servlet", version.ref = "jersey" }
 jersey-container-servlet = { module = "org.glassfish.jersey.containers:jersey-container-servlet", version.ref = "jersey" }
 jersey-container-servlet-core = { module = "org.glassfish.jersey.containers:jersey-container-servlet-core", version.ref = "jersey" }
 jersey-guava = { module = "org.glassfish.jersey.bundles.repackaged:jersey-guava", version.ref = "jersey" }
@@ -582,8 +580,6 @@ server-main = [
     "jdom2",
     "jersey-client",
     "jersey-common",
-    "jersey-container-jetty-http",
-    "jersey-container-jetty-servlet",
     "jersey-container-servlet",
     "jersey-container-servlet-core",
     "jersey-guava",

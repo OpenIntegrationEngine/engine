@@ -9,6 +9,7 @@
 
 package com.mirth.connect.server.controllers;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashMap;
@@ -338,8 +339,29 @@ public class DefaultChannelController extends ChannelController {
         }
     }
 
+    /**
+     * Rejects a channel name that does not fit the CHANNEL.NAME column, before anything is written.
+     * Otherwise the insert fails in the database, and that error cannot be returned to the client.
+     * Oracle measures VARCHAR(40) in bytes, so there the name must also fit in 40 bytes. The count
+     * uses UTF-8, the encoding of AL32UTF8 (Oracle's default database character set); with a
+     * single-byte character set it can reject a name that would fit, but never accepts one that won't.
+     */
+    static void validateChannelName(String name, String databaseType) throws ControllerException {
+        if (name == null) {
+            return;
+        }
+        if (name.length() > Channel.MAX_NAME_LENGTH) {
+            throw new ControllerException("Channel name must be at most " + Channel.MAX_NAME_LENGTH + " characters");
+        }
+        if ("oracle".equals(databaseType) && name.getBytes(StandardCharsets.UTF_8).length > Channel.MAX_NAME_LENGTH) {
+            throw new ControllerException("Channel name must be at most " + Channel.MAX_NAME_LENGTH + " bytes on Oracle, where accented and non-Latin characters take two or more bytes each");
+        }
+    }
+
     @Override
     public synchronized boolean updateChannel(Channel channel, ServerEventContext context, boolean override, Calendar dateStartEdit) throws ControllerException {
+        validateChannelName(channel.getName(), configurationController.getDatabaseType());
+
         // Extract metadata and then clear it from the channel model so it won't be stored in the database
     	ChannelExportData exportData = channel.getExportData();
         channel.clearExportData();

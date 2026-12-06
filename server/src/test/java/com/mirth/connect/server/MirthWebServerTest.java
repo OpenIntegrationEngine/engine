@@ -48,6 +48,8 @@ import javax.net.ssl.X509TrustManager;
 import org.apache.commons.configuration2.PropertiesConfiguration;
 import org.apache.commons.io.IOUtils;
 import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.Extension;
+import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
@@ -73,6 +75,10 @@ import com.mirth.connect.server.controllers.ExtensionController;
  *
  * These tests record current behavior. A change that makes one fail changes what the
  * Administrator, launchers or browsers see.
+ *
+ * The OpenAPI document is not requested here. Building it loads every API servlet class, and those
+ * classes keep the controllers they were loaded with in static fields. They would keep the mocks
+ * from this class, and the tests of those servlets would fail if they ran later in the same JVM.
  */
 public class MirthWebServerTest {
 
@@ -81,6 +87,7 @@ public class MirthWebServerTest {
 
     private static StaticOverride factoryOverride;
     private static File baseDir;
+    private static PropertiesConfiguration properties;
     private static MirthWebServer server;
     private static String https;
     private static String http;
@@ -113,13 +120,13 @@ public class MirthWebServerTest {
         when(controllerFactory.createExtensionController()).thenReturn(extensionController);
         factoryOverride = StaticOverride.install(ControllerFactory.class, "factory", controllerFactory);
 
-        PropertiesConfiguration properties = new PropertiesConfiguration();
+        properties = new PropertiesConfiguration();
         // A port of 0 turns the HTTP connector off, so it needs a real free port
         properties.setProperty("http.port", String.valueOf(freePort()));
         properties.setProperty("http.host", "127.0.0.1");
         properties.setProperty("https.port", "0");
         properties.setProperty("https.host", "127.0.0.1");
-        properties.setProperty("keystore.path", writeKeyStore().getAbsolutePath());
+        properties.setProperty("keystore.path", writeKeyStore("keystore.jks", null).getAbsolutePath());
         properties.setProperty("keystore.type", "JCEKS");
         properties.setProperty("keystore.storepass", "storepass");
         properties.setProperty("keystore.keypass", "keypass");
@@ -380,19 +387,6 @@ public class MirthWebServerTest {
     }
 
     @Test
-    public void testOpenApiDocument() throws Exception {
-        Result result = request("GET", https + "/api/openapi.json", "X-Requested-With", "test");
-        assertEquals(200, result.status);
-        assertEquals("application/json", result.header("Content-Type"));
-        assertTrue(result.bodyText().startsWith("{\"openapi\":\"3.0.1\",\"info\":{\"title\":\"" + BrandingConstants.PRODUCT_NAME + " Client API\""));
-
-        result = request("GET", https + "/api/openapi.yaml", "X-Requested-With", "test");
-        assertEquals(200, result.status);
-        assertEquals("application/yaml", result.header("Content-Type"));
-        assertTrue(result.bodyText().startsWith("openapi: 3.0.1"));
-    }
-
-    @Test
     public void testApiExamples() throws Exception {
         assertEquals(302, request("GET", https + "/apiexamples").status);
 
@@ -428,6 +422,16 @@ public class MirthWebServerTest {
         assertEquals(404, request("GET", https + "/hello/WEB-INF%5Cweb.xml").status);
         assertEquals(404, request("GET", https + "/hello/%57EB-INF/web.xml").status);
         assertEquals(404, request("GET", https + "/hello/x/%2e%2e/WEB-INF/web.xml").status);
+
+        // A JSP under WEB-INF runs when a page of the web app includes it, and not when it is
+        // requested, however the path to it is written
+        assertEquals("hidden=42", request("GET", https + "/hello/show.jsp").bodyText().trim());
+        for (String path : new String[] { "/hello/WEB-INF/hidden.jsp", "/hello/x/..%2FWEB-INF/hidden.jsp", "/hello/.%2FWEB-INF/hidden.jsp", "/hello/x/..%252FWEB-INF/hidden.jsp", "/hello/x/..%u002FWEB-INF/hidden.jsp", "/hello/x/..%5CWEB-INF/hidden.jsp" }) {
+            result = request("GET", https + path);
+            assertEquals(path, 404, result.status);
+            assertFalse(path, result.bodyText().contains("hidden=42"));
+        }
+        assertEquals(400, request("GET", https + "/hello/x/..;/WEB-INF/hidden.jsp").status);
 
         // The JSP servlet does not answer OPTIONS
         assertEquals(405, request("OPTIONS", https + "/hello/index.jsp").status);
@@ -465,6 +469,27 @@ public class MirthWebServerTest {
         assertEquals("HTTP/1.1 200 OK", statusLine("other.example", "GET /index.html HTTP/1.1\r\nHost: other.example\r\nConnection: close\r\n\r\n"));
     }
 
+    /**
+     * A certificate that is allowed to sign other certificates, as a self-signed one often is, is
+     * served like any other.
+     */
+    @Test
+    public void testCertificateThatCanSignCertificatesIsServed() throws Exception {
+        PropertiesConfiguration signerProperties = (PropertiesConfiguration) properties.clone();
+        signerProperties.clearProperty("http.port");
+        signerProperties.setProperty("keystore.path", writeKeyStore("signer.jks", new KeyUsage(KeyUsage.keyCertSign | KeyUsage.digitalSignature | KeyUsage.keyEncipherment)).getAbsolutePath());
+
+        MirthWebServer signerServer = new MirthWebServer(signerProperties);
+        try {
+            signerServer.startup();
+            int port = ((ServerConnector) signerServer.getConnectors()[0]).getLocalPort();
+            assertEquals("HTTP/1.1 200 OK", statusLine(port, "localhost", "GET /index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+            assertEquals("HTTP/1.1 200 OK", statusLine(port, null, "GET /index.html HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"));
+        } finally {
+            signerServer.stop();
+        }
+    }
+
     private static void write(String path, String content) throws IOException {
         File file = new File(baseDir, path);
         assertTrue(file.getParentFile().isDirectory() || file.getParentFile().mkdirs());
@@ -484,27 +509,36 @@ public class MirthWebServerTest {
             zip.write("<%@ taglib prefix=\"c\" uri=\"http://java.sun.com/jsp/jstl/core\" %>sum=<%= 1 + 1 %> el=${param.name} jstl=<c:out value=\"${param.name}\"/>\n".getBytes(StandardCharsets.UTF_8));
             zip.putNextEntry(new ZipEntry("plain.txt"));
             zip.write("plain".getBytes(StandardCharsets.UTF_8));
+            zip.putNextEntry(new ZipEntry("WEB-INF/hidden.jsp"));
+            zip.write("hidden=<%= 40 + 2 %>\n".getBytes(StandardCharsets.UTF_8));
+            zip.putNextEntry(new ZipEntry("show.jsp"));
+            zip.write("<jsp:include page=\"/WEB-INF/hidden.jsp\"/>\n".getBytes(StandardCharsets.UTF_8));
         }
     }
 
     /**
      * A key store like the one the server generates: one self-signed certificate under the
-     * "mirthconnect" alias, issued to the server certificate CN.
+     * "mirthconnect" alias, issued to the server certificate CN. The server's own certificate has no
+     * key usage; one can be given here.
      */
-    private static File writeKeyStore() throws Exception {
+    private static File writeKeyStore(String fileName, KeyUsage keyUsage) throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         KeyPair keyPair = generator.generateKeyPair();
         X500Name name = new X500Name("CN=" + BrandingConstants.SERVER_CERTIFICATE_CN);
         Date now = new Date();
-        X509Certificate certificate = new JcaX509CertificateConverter().getCertificate(new JcaX509v3CertificateBuilder(name, BigInteger.ONE, now, new Date(now.getTime() + 86400000L), name, keyPair.getPublic()).build(new JcaContentSignerBuilder("SHA256withRSA").build(keyPair.getPrivate())));
+        JcaX509v3CertificateBuilder builder = new JcaX509v3CertificateBuilder(name, BigInteger.ONE, now, new Date(now.getTime() + 86400000L), name, keyPair.getPublic());
+        if (keyUsage != null) {
+            builder.addExtension(Extension.keyUsage, true, keyUsage);
+        }
+        X509Certificate certificate = new JcaX509CertificateConverter().getCertificate(builder.build(new JcaContentSignerBuilder("SHA256withRSA").build(keyPair.getPrivate())));
 
         KeyStore keyStore = KeyStore.getInstance("JCEKS");
         keyStore.load(null, null);
         keyStore.setKeyEntry("mirthconnect", keyPair.getPrivate(), "keypass".toCharArray(), new Certificate[] {
                 certificate });
 
-        File file = new File(baseDir, "keystore.jks");
+        File file = new File(baseDir, fileName);
         try (FileOutputStream out = new FileOutputStream(file)) {
             keyStore.store(out, "storepass".toCharArray());
         }
@@ -568,7 +602,11 @@ public class MirthWebServerTest {
      * line of the response.
      */
     private static String statusLine(String sniHostName, String request) throws Exception {
-        try (SSLSocket socket = (SSLSocket) trustAll().getSocketFactory().createSocket("127.0.0.1", httpsPort)) {
+        return statusLine(httpsPort, sniHostName, request);
+    }
+
+    private static String statusLine(int port, String sniHostName, String request) throws Exception {
+        try (SSLSocket socket = (SSLSocket) trustAll().getSocketFactory().createSocket("127.0.0.1", port)) {
             SSLParameters parameters = socket.getSSLParameters();
             if (sniHostName != null) {
                 parameters.setServerNames(Collections.singletonList(new SNIHostName(sniHostName)));

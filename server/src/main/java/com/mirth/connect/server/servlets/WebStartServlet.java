@@ -16,6 +16,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
+import java.io.UncheckedIOException;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -37,7 +38,6 @@ import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.bouncycastle.util.Arrays;
-import org.eclipse.jetty.io.RuntimeIOException;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
@@ -90,7 +90,7 @@ public class WebStartServlet extends HttpServlet {
 
             DocumentSerializer docSerializer = new DocumentSerializer(true);
             docSerializer.toXML(jnlpDocument, out);
-        } catch (RuntimeIOException rio) {
+        } catch (UncheckedIOException rio) {
             logger.debug(rio);
         } catch (Throwable t) {
             logger.error(ExceptionUtils.getStackTrace(t));

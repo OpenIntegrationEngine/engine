@@ -161,13 +161,17 @@ public class HttpReceiverRequestTest {
         assertTrue(result.headers.containsKey("date"));
     }
 
+    /**
+     * Jetty 12 does not say whether the request line carried a full URL, so the uri is the path and
+     * query, as for any other request; Jetty 9 gave the full URL.
+     */
     @Test
-    public void testAbsoluteFormTargetIsReportedAsTheUri() throws Exception {
+    public void testAbsoluteFormTarget() throws Exception {
         start(new HttpReceiverProperties());
 
         Map<String, Object> sourceMap = dispatched("POST http://example.com:1234/a?q=1 HTTP/1.1\r\nHost: example.com:1234\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
         assertEquals("http://example.com:1234/a", sourceMap.get("url"));
-        assertEquals("http://example.com:1234/a?q=1", sourceMap.get("uri"));
+        assertEquals("/a?q=1", sourceMap.get("uri"));
         assertEquals("/a", sourceMap.get("contextPath"));
 
         // The URL comes from the request target, not from a Host header that disagrees with it
@@ -237,8 +241,8 @@ public class HttpReceiverRequestTest {
         for (String character : new String[] { "\"", "<", ">", "{", "}", "|", "^", "`", "[", "]" }) {
             assertPathPassedThrough("/a" + character + "b");
         }
-        // So is a DEL byte
-        assertPathPassedThrough("/a\u007fb");
+        // A DEL byte is rejected. Jetty 9 passed it through, and Jetty 12 has no setting for it.
+        assertRejected(400, "POST /a\u007fb HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
     }
 
     @Test
@@ -282,13 +286,27 @@ public class HttpReceiverRequestTest {
         assertRejected(400, "POST /a%zz HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
         assertRejected(400, "POST /a/..;/b HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
         assertRejected(400, "POST /a b HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
-        // A path that climbs above the root through an encoded slash
-        assertRejected(400, "POST /..%2Fb HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
         // A URL that carries a user name and password
         assertRejected(400, "POST http://user:pw@example.com/a HTTP/1.1\r\nHost: example.com\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
-        // A byte above 127 that is not part of a UTF-8 character, in the path or the query
-        assertRejected(400, "POST /é HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
-        assertRejected(400, "POST /a?q=é HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+    }
+
+    /**
+     * Jetty 9 rejected these with 400. Jetty 12 could only do so by also rejecting paths that Jetty
+     * 9 accepted. An encoded slash is no longer decoded before the path is checked for climbing
+     * above the root, and a byte above 127 that is not part of a UTF-8 character arrives as the
+     * replacement character, U+FFFD.
+     */
+    @Test
+    public void testPathsJettyNoLongerRejects() throws Exception {
+        start(new HttpReceiverProperties());
+
+        assertPathPassedThrough("/..%2Fb");
+
+        Map<String, Object> sourceMap = dispatched("POST /é HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertEquals("/\ufffd", sourceMap.get("contextPath"));
+
+        sourceMap = dispatched("POST /a?q=é HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertEquals("q=\ufffd", sourceMap.get("query"));
     }
 
     /**
@@ -303,7 +321,7 @@ public class HttpReceiverRequestTest {
 
         assertEquals(500, result.status);
         assertEquals("text/plain", result.header("content-type"));
-        assertEquals("IllegalArgumentException: Not valid encoding '%zz'", result.bodyText());
+        assertEquals("HttpException.IllegalArgumentException: 400: Bad query", result.bodyText());
         assertTrue(receiver.received.isEmpty());
     }
 
@@ -329,25 +347,22 @@ public class HttpReceiverRequestTest {
     }
 
     /**
-     * Jetty only checks that an HTTP/1.1 request has a Host header and that a port in it is a
-     * number. These record what the listener does with a value that is not a host name, not what it
-     * should do.
+     * Jetty 12 rejects a Host header that has no value or is not a host name. Jetty 9 only checked
+     * that a port in it was a number, and dispatched these with whatever the header held as the
+     * host in the URL. An empty Host header cannot be allowed again; the others could, but only
+     * with a setting that turns a bad port into the listener's own error response.
      */
     @Test
     public void testHostHeaderThatIsNotAHostName() throws Exception {
         start(new HttpReceiverProperties());
 
-        // Without a value the URL falls back to the address the request arrived on
-        Map<String, Object> sourceMap = dispatched("POST /a HTTP/1.1\r\nHost:\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
-        assertEquals("http://127.0.0.1:" + receiver.port() + "/a", sourceMap.get("url"));
-        assertEquals("{connection=[close], content-length=[0], host=[]}", sortedHeaders(sourceMap));
-
-        assertEquals("http://a b/a", dispatched("POST /a HTTP/1.1\r\nHost: a b\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").get("url"));
-        assertEquals("http://a, b/a", dispatched("POST /a HTTP/1.1\r\nHost: a, b\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").get("url"));
-        assertEquals("http://user@a/a", dispatched("POST /a HTTP/1.1\r\nHost: user@a\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").get("url"));
+        assertRejected(400, "POST /a HTTP/1.1\r\nHost:\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertRejected(400, "POST /a HTTP/1.1\r\nHost: a b\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertRejected(400, "POST /a HTTP/1.1\r\nHost: a, b\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertRejected(400, "POST /a HTTP/1.1\r\nHost: user@a\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
 
         // The same Host header twice
-        sourceMap = dispatched("POST /a HTTP/1.1\r\nHost: a\r\nHost: a\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        Map<String, Object> sourceMap = dispatched("POST /a HTTP/1.1\r\nHost: a\r\nHost: a\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
         assertEquals("http://a/a", sourceMap.get("url"));
         assertEquals("{connection=[close], content-length=[0], host=[a, a]}", sortedHeaders(sourceMap));
 
@@ -437,11 +452,13 @@ public class HttpReceiverRequestTest {
     }
 
     /**
-     * Jetty 9 reads the lines around each chunk leniently. These bodies do not follow RFC 9112, which
-     * requires CRLF line endings and nothing between the chunk size and its extensions or line end.
+     * These bodies do not follow RFC 9112, which requires CRLF line endings and nothing between the
+     * chunk size and its extensions or line end. Jetty 9 decoded them; Jetty 12 stops reading, and
+     * the sender gets the listener's error response. The listener does not relax this: reading
+     * chunk framing leniently is a known way to smuggle a request past a proxy.
      */
     @Test
-    public void testChunkedBodyWithLooseFramingIsDecoded() throws Exception {
+    public void testChunkedBodyWithLooseFramingIsRejected() throws Exception {
         start(new HttpReceiverProperties());
 
         String[] bodies = {
@@ -454,8 +471,8 @@ public class HttpReceiverRequestTest {
         for (String body : bodies) {
             receiver.received.clear();
             HttpResult result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n" + CLOSE + "\r\n" + body);
-            assertEquals(body, 200, result.status);
-            assertEquals(body, "hi", receiver.onlyMessage().getRawData());
+            assertEquals(body, 500, result.status);
+            assertTrue(body, receiver.received.isEmpty());
         }
     }
 
@@ -495,22 +512,22 @@ public class HttpReceiverRequestTest {
 
         HttpResult result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\nContent-Length: 2\r\n" + CLOSE + "\r\nhi");
 
-        // The body has arrived, so no interim response is sent
-        assertEquals(Collections.emptyList(), result.interim);
+        // Jetty 12 sends the interim response even though the body has arrived; Jetty 9 did not
+        assertEquals(Collections.singletonList(100), result.interim);
         assertEquals(200, result.status);
         assertEquals("hi", receiver.onlyMessage().getRawData());
 
-        // Nor to an HTTP/1.0 client, which would not understand one
+        // It sends one to an HTTP/1.0 client too, which Jetty 9 did not either
         receiver.received.clear();
         result = send("POST /a HTTP/1.0\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\nhi");
-        assertEquals(Collections.emptyList(), result.interim);
+        assertEquals(Collections.singletonList(100), result.interim);
         assertEquals(200, result.status);
         assertEquals("hi", receiver.onlyMessage().getRawData());
 
-        // A request that says it has no body gets one
+        // A request that says it has no body gets none. Jetty 9 sent one here.
         receiver.received.clear();
         result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
-        assertEquals(Collections.singletonList(100), result.interim);
+        assertEquals(Collections.emptyList(), result.interim);
         assertEquals(200, result.status);
         assertEquals(1, receiver.received.size());
     }
@@ -602,24 +619,30 @@ public class HttpReceiverRequestTest {
     }
 
     /**
-     * Jetty keeps a table of common header values and gives the channel its own spelling of one
-     * when a header matches it in any case. Values that are not in the table arrive as sent.
+     * Header values reach the channel as they were sent. Jetty 9 kept a table of common values and
+     * gave the channel its own spelling of one when a header matched it in any case: an upper case
+     * charset in a Content-Type, a lower case no-cache or close. Jetty 12's table spells the
+     * charset in lower case instead, so the listener turns the respelling off rather than change
+     * the most common Content-Type values.
      */
     @Test
-    public void testWellKnownHeaderValuesAreReportedInJettysSpelling() throws Exception {
+    public void testHeaderValuesAreReportedAsSent() throws Exception {
         start(new HttpReceiverProperties());
 
         assertEquals("text/plain; charset=UTF-8", contentTypeSeenByTheChannel("text/plain; charset=UTF-8"));
-        assertEquals("text/plain; charset=UTF-8", contentTypeSeenByTheChannel("text/plain; charset=utf-8"));
-        assertEquals("text/plain; charset=UTF-8", contentTypeSeenByTheChannel("TEXT/PLAIN; CHARSET=UTF-8"));
-        assertEquals("application/json;charset=UTF-8", contentTypeSeenByTheChannel("application/json;charset=utf-8"));
-        assertEquals("text/xml; charset=ISO-8859-1", contentTypeSeenByTheChannel("text/xml; charset=iso-8859-1"));
+        // Jetty 9 gave the next four as "text/plain; charset=UTF-8", "text/plain; charset=UTF-8",
+        // "application/json;charset=UTF-8" and "text/xml; charset=ISO-8859-1"
+        assertEquals("text/plain; charset=utf-8", contentTypeSeenByTheChannel("text/plain; charset=utf-8"));
+        assertEquals("TEXT/PLAIN; CHARSET=UTF-8", contentTypeSeenByTheChannel("TEXT/PLAIN; CHARSET=UTF-8"));
+        assertEquals("application/json;charset=utf-8", contentTypeSeenByTheChannel("application/json;charset=utf-8"));
+        assertEquals("text/xml; charset=iso-8859-1", contentTypeSeenByTheChannel("text/xml; charset=iso-8859-1"));
 
         assertEquals("application/hl7-v2; charset=utf-8", contentTypeSeenByTheChannel("application/hl7-v2; charset=utf-8"));
         assertEquals("Application/XML; Charset=Utf-8", contentTypeSeenByTheChannel("Application/XML; Charset=Utf-8"));
 
+        // Jetty 9 gave these in lower case
         Map<String, Object> sourceMap = dispatched("POST /a HTTP/1.1\r\nHost: localhost\r\nCache-Control: NO-CACHE\r\nContent-Length: 0\r\nConnection: Close\r\n\r\n");
-        assertEquals("{cache-control=[no-cache], connection=[close], content-length=[0], host=[localhost]}", sortedHeaders(sourceMap));
+        assertEquals("{cache-control=[NO-CACHE], connection=[Close], content-length=[0], host=[localhost]}", sortedHeaders(sourceMap));
     }
 
     private String contentTypeSeenByTheChannel(String contentType) throws Exception {
@@ -679,11 +702,12 @@ public class HttpReceiverRequestTest {
         sourceMap = dispatched("POST /ctx/ HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
         assertEquals("/ctx/", sourceMap.get("contextPath"));
 
-        // The context root without its slash is redirected rather than dispatched
+        // The context root without its slash is redirected rather than dispatched. Jetty 9 sent 302
+        // with an absolute location.
         receiver.received.clear();
         HttpResult result = send("POST /ctx HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
-        assertEquals(302, result.status);
-        assertEquals("http://localhost/ctx/", result.header("location"));
+        assertEquals(301, result.status);
+        assertEquals("/ctx/", result.header("location"));
         assertTrue(receiver.received.isEmpty());
 
         assertRejected(404, "POST /other HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
@@ -692,9 +716,9 @@ public class HttpReceiverRequestTest {
         assertRejected(404, "POST //ctx/x HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
         assertRejected(404, "POST /ctx/../other HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
 
-        // The context path is matched after decoding, so an encoded slash ends it too
-        sourceMap = dispatched("POST /ctx%2Fx HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
-        assertEquals("/ctx%2Fx", sourceMap.get("contextPath"));
+        // An encoded slash does not end the context path. Jetty 9 matched the context path after
+        // decoding and dispatched this.
+        assertRejected(404, "POST /ctx%2Fx HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
     }
 
     @Test
@@ -722,9 +746,10 @@ public class HttpReceiverRequestTest {
         assertFallsThrough("GET /ctx/static%5C HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
         assertFallsThrough("GET /ctx/x/static HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
 
-        // The path is matched after decoding
+        // The path is matched after decoding, except for an encoded slash after the listener's own
+        // context path, which Jetty 9 decoded too
         assertStaticResponse("static-value", "GET /ctx/st%61tic HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
-        assertStaticResponse("static-value", "GET /ctx%2Fstatic HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
+        assertRejected(404, "GET /ctx%2Fstatic HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
 
         assertRejected(404, "GET /static HTTP/1.1\r\nHost: localhost\r\n" + CLOSE + "\r\n");
     }
@@ -823,11 +848,12 @@ public class HttpReceiverRequestTest {
         start(properties);
 
         assertEquals(401, send("POST /ctx/x HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").status);
-        // A request outside the context path is challenged too
-        assertEquals(401, send("POST /other HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").status);
-        // So is the context root without its slash, which is only redirected once authenticated
-        assertEquals(401, send("POST /ctx HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").status);
-        assertEquals(302, send("POST /ctx HTTP/1.1\r\nHost: localhost\r\nAuthorization: Basic dXNlcjpwYXNz\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").status);
+        // A request outside the context path is not found without being authenticated, and the
+        // context root without its slash is redirected without being authenticated. In Jetty 9 the
+        // security handler sat in front of every context, so both were challenged first.
+        assertEquals(404, send("POST /other HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").status);
+        assertEquals(301, send("POST /ctx HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").status);
+        assertEquals(301, send("POST /ctx HTTP/1.1\r\nHost: localhost\r\nAuthorization: Basic dXNlcjpwYXNz\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").status);
         assertTrue(receiver.received.isEmpty());
     }
 
@@ -1222,8 +1248,10 @@ public class HttpReceiverRequestTest {
             contextFactory.setKeyStore(keyStore);
             contextFactory.setKeyManagerPassword("keypass");
 
-            org.eclipse.jetty.server.HttpConfiguration httpConfig = new org.eclipse.jetty.server.HttpConfiguration();
-            httpConfig.addCustomizer(new SecureRequestCustomizer());
+            // With Jetty 12 a plugin needs both of these to keep what its listener accepted before:
+            // the settings of the plain listener, and no check of the host against the certificate
+            org.eclipse.jetty.server.HttpConfiguration httpConfig = createHttpConfig(connector);
+            httpConfig.addCustomizer(new SecureRequestCustomizer(false));
 
             ServerConnector listener = new ServerConnector(connector.getServer(), new SslConnectionFactory(contextFactory, "http/1.1"), new HttpConnectionFactory(httpConfig));
             listener.setHost(connector.getHost());

@@ -180,7 +180,8 @@ public class MirthWebServerTest {
 
         assertNull(request("GET", https + "/").header("Server"));
 
-        assertEquals("application/javascript", request("GET", https + "/app.js").header("Content-Type"));
+        // Jetty 9 served script files as application/javascript
+        assertEquals("text/javascript", request("GET", https + "/app.js").header("Content-Type"));
     }
 
     @Test
@@ -189,16 +190,19 @@ public class MirthWebServerTest {
         assertEquals(405, request("PUT", https + "/").status);
         assertEquals(405, request("DELETE", https + "/index.html").status);
 
-        assertEquals(405, request("POST", https + "/webstart/client-lib/test.jar").status);
-        assertEquals(405, request("PUT", https + "/webstart/extensions/libs/myext/lib.jar").status);
-        assertEquals(405, request("POST", https + "/javadocs/").status);
+        // In the file-only contexts other methods are not found. Jetty 9 passed them on to the root
+        // context, which answered 405.
+        assertEquals(404, request("POST", https + "/webstart/client-lib/test.jar").status);
+        assertEquals(404, request("PUT", https + "/webstart/extensions/libs/myext/lib.jar").status);
+        assertEquals(404, request("POST", https + "/javadocs/").status);
 
-        // The servlet in the root context answers the other methods wherever they are sent
+        // The servlet in the root context answers the other methods, but no longer for the file-only
+        // contexts, where Jetty 9 gave its 200 and 501 too
         assertEquals(200, request("OPTIONS", https + "/").status);
-        assertEquals(200, request("OPTIONS", https + "/webstart/client-lib/test.jar").status);
-        assertEquals(200, request("OPTIONS", https + "/javadocs/").status);
+        assertEquals(404, request("OPTIONS", https + "/webstart/client-lib/test.jar").status);
+        assertEquals(404, request("OPTIONS", https + "/javadocs/").status);
         assertEquals("HTTP/1.1 501 Not Implemented", statusLine("localhost", "PATCH /index.html HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
-        assertEquals("HTTP/1.1 501 Not Implemented", statusLine("localhost", "PATCH /webstart/client-lib/test.jar HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+        assertEquals("HTTP/1.1 404 Not Found", statusLine("localhost", "PATCH /webstart/client-lib/test.jar HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
     }
 
     /**
@@ -237,10 +241,9 @@ public class MirthWebServerTest {
         assertEquals("HTTP/1.1 200 OK", statusLine("localhost", "GET /javadocs/%2e%2e/index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
         assertEquals("HTTP/1.1 200 OK", statusLine("localhost", "GET /index.html#frag HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
 
-        // An empty path segment is skipped when a file is looked up, so the file is served. On
-        // Windows it is not: Jetty takes the path for another name of the file and refuses it.
-        String emptySegmentStatusLine = File.separatorChar == '\\' ? "HTTP/1.1 404 Not Found" : "HTTP/1.1 200 OK";
-        assertEquals(emptySegmentStatusLine, statusLine("localhost", "GET //index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+        // An empty path segment is skipped when a file is looked up, so the file is served. With
+        // Jetty 9 that was so everywhere but on Windows, where it answered 404.
+        assertEquals("HTTP/1.1 200 OK", statusLine("localhost", "GET //index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
         // It is not skipped when a context or an API resource is matched
         assertEquals("HTTP/1.1 404 Not Found", statusLine("localhost", "GET /api//server/version HTTP/1.1\r\nHost: localhost\r\nX-Requested-With: test\r\nConnection: close\r\n\r\n"));
         assertEquals("HTTP/1.1 404 Not Found", statusLine("localhost", "GET //api/server/version HTTP/1.1\r\nHost: localhost\r\nX-Requested-With: test\r\nConnection: close\r\n\r\n"));
@@ -295,15 +298,16 @@ public class MirthWebServerTest {
         assertEquals(404, request("GET", https + "/webstart/extensions/libs/../client-lib/test.jar").status);
         assertEquals(404, request("GET", https + "/webstart/extensions/libs/%2e%2e/client-lib/test.jar").status);
 
-        // An encoded slash separates folders like a plain one
-        assertEquals("CLIENT-JAR", request("GET", https + "/webstart/client-lib%2Ftest.jar").bodyText());
+        // An encoded slash does not separate folders. In Jetty 9 it did, and this served the file.
+        assertEquals(404, request("GET", https + "/webstart/client-lib%2Ftest.jar").status);
     }
 
     @Test
     public void testJavadocs() throws Exception {
+        // Jetty 9 redirected with 302 and an absolute location
         Result result = request("GET", https + "/javadocs");
-        assertEquals(302, result.status);
-        assertEquals(https + "/javadocs/", result.header("Location"));
+        assertEquals(301, result.status);
+        assertEquals("/javadocs/", result.header("Location"));
 
         assertEquals("<html>javadocs</html>", request("GET", https + "/javadocs/").bodyText());
 
@@ -312,10 +316,11 @@ public class MirthWebServerTest {
         assertEquals(200, result.status);
         assertTrue(result.bodyText().contains("a.html"));
 
-        // A folder inside the context is redirected to its slash too
+        // A folder inside the context is redirected to its slash too, still with 302. Jetty 9 sent an
+        // absolute location here as well.
         result = request("GET", https + "/javadocs/pkg");
         assertEquals(302, result.status);
-        assertEquals(https + "/javadocs/pkg/", result.header("Location"));
+        assertEquals("/javadocs/pkg/", result.header("Location"));
     }
 
     @Test
@@ -336,8 +341,8 @@ public class MirthWebServerTest {
         // Anything below the installer's path gets the installer too
         assertEquals("WINDOWS-INSTALLER", request("GET", https + "/launcher/windows.exe/x").bodyText());
 
-        // Other methods fall through to the handlers after it
-        assertEquals(405, request("POST", https + "/launcher/windows.exe").status);
+        // Other methods are not found. Jetty 9 passed them on to the next context, which answered 405.
+        assertEquals(404, request("POST", https + "/launcher/windows.exe").status);
 
         // An installer that was not shipped is a 404 with no body
         result = request("GET", https + "/launcher/macos.dmg");
@@ -351,8 +356,8 @@ public class MirthWebServerTest {
         assertEquals(404, request("GET", http + "/api/server/version", "X-Requested-With", "test").status);
 
         Result result = request("GET", https + "/api");
-        assertEquals(302, result.status);
-        assertEquals(https + "/api/", result.header("Location"));
+        assertEquals(301, result.status);
+        assertEquals("/api/", result.header("Location"));
 
         assertEquals("<html>swagger ui</html>", request("GET", https + "/api/").bodyText());
     }
@@ -388,7 +393,7 @@ public class MirthWebServerTest {
 
     @Test
     public void testApiExamples() throws Exception {
-        assertEquals(302, request("GET", https + "/apiexamples").status);
+        assertEquals(301, request("GET", https + "/apiexamples").status);
 
         Result result = request("GET", https + "/apiexamples/x");
         assertEquals(200, result.status);
@@ -400,7 +405,8 @@ public class MirthWebServerTest {
         assertEquals("HTTP/1.1 405 Method Not Allowed", statusLine("localhost", "TRACE /webstart.jnlp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
         assertEquals("HTTP/1.1 405 Method Not Allowed", statusLine("localhost", "TRACE /api/server/version HTTP/1.1\r\nHost: localhost\r\nX-Requested-With: test\r\nConnection: close\r\n\r\n"));
         assertEquals("HTTP/1.1 405 Method Not Allowed", statusLine("localhost", "TRACE / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-        assertEquals("HTTP/1.1 405 Method Not Allowed", statusLine("localhost", "TRACE /webstart/client-lib/test.jar HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+        // In a file-only context it is not found; Jetty 9 answered 405 there too
+        assertEquals("HTTP/1.1 404 Not Found", statusLine("localhost", "TRACE /webstart/client-lib/test.jar HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
     }
 
     @Test
@@ -417,24 +423,26 @@ public class MirthWebServerTest {
 
         assertEquals("sum=2 el= jstl=", request("GET", https + "/hello/").bodyText().trim());
         assertEquals("plain", request("GET", https + "/hello/plain.txt").bodyText());
-        assertEquals(302, request("GET", https + "/hello").status);
+        assertEquals(301, request("GET", https + "/hello").status);
         assertEquals(404, request("GET", https + "/hello/WEB-INF/web.xml").status);
-        assertEquals(404, request("GET", https + "/hello/WEB-INF%5Cweb.xml").status);
+        // A web app is not given a request path that Jetty 12 rejects by default. Jetty 9 gave it
+        // this one, and it was not found.
+        assertEquals(400, request("GET", https + "/hello/WEB-INF%5Cweb.xml").status);
         assertEquals(404, request("GET", https + "/hello/%57EB-INF/web.xml").status);
         assertEquals(404, request("GET", https + "/hello/x/%2e%2e/WEB-INF/web.xml").status);
 
         // A JSP under WEB-INF runs when a page of the web app includes it, and not when it is
-        // requested, however the path to it is written
+        // requested, however the path to it is written. Jetty 9 answered 404 to all but the last.
         assertEquals("hidden=42", request("GET", https + "/hello/show.jsp").bodyText().trim());
-        for (String path : new String[] { "/hello/WEB-INF/hidden.jsp", "/hello/x/..%2FWEB-INF/hidden.jsp", "/hello/.%2FWEB-INF/hidden.jsp", "/hello/x/..%252FWEB-INF/hidden.jsp", "/hello/x/..%u002FWEB-INF/hidden.jsp", "/hello/x/..%5CWEB-INF/hidden.jsp" }) {
+        assertEquals(404, request("GET", https + "/hello/WEB-INF/hidden.jsp").status);
+        for (String path : new String[] { "/hello/x/..%2FWEB-INF/hidden.jsp", "/hello/.%2FWEB-INF/hidden.jsp", "/hello/x/..%252FWEB-INF/hidden.jsp", "/hello/x/..%u002FWEB-INF/hidden.jsp", "/hello/x/..%5CWEB-INF/hidden.jsp", "/hello/x/..;/WEB-INF/hidden.jsp" }) {
             result = request("GET", https + path);
-            assertEquals(path, 404, result.status);
+            assertEquals(path, 400, result.status);
             assertFalse(path, result.bodyText().contains("hidden=42"));
         }
-        assertEquals(400, request("GET", https + "/hello/x/..;/WEB-INF/hidden.jsp").status);
 
-        // The JSP servlet does not answer OPTIONS
-        assertEquals(405, request("OPTIONS", https + "/hello/index.jsp").status);
+        // The JSP servlet answers OPTIONS; the one Jetty 9 used answered 405
+        assertEquals(200, request("OPTIONS", https + "/hello/index.jsp").status);
     }
 
     /**

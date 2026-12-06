@@ -16,12 +16,19 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.math.BigInteger;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.security.cert.Certificate;
+import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -32,9 +39,21 @@ import java.util.TreeMap;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.eclipse.jetty.server.HttpConnectionFactory;
+import org.eclipse.jetty.server.SecureRequestCustomizer;
 import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.server.SslConnectionFactory;
+import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
@@ -157,6 +176,32 @@ public class HttpReceiverRequestTest {
         assertEquals("{connection=[close], content-length=[0], host=[other.org]}", sortedHeaders(sourceMap));
     }
 
+    /**
+     * On a TLS listener the "uri" value is the whole URL for every request, not the path and query
+     * as on a plain one.
+     */
+    @Test
+    public void testTlsListenerReportsTheWholeUrlAsTheUri() throws Exception {
+        start(new HttpReceiverProperties(), TlsHttpConfiguration.class);
+
+        assertEquals(200, sendTls("POST /a/b?x=1 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n" + CLOSE + "\r\nhello").status);
+
+        RawMessage message = receiver.onlyMessage();
+        assertEquals("hello", message.getRawData());
+        Map<String, Object> sourceMap = message.getSourceMap();
+        assertEquals("https://localhost/a/b", sourceMap.get("url"));
+        assertEquals("https://localhost/a/b?x=1", sourceMap.get("uri"));
+        assertEquals("x=1", sourceMap.get("query"));
+        assertEquals("/a/b", sourceMap.get("contextPath"));
+
+        // The host and port are the ones in the Host header
+        receiver.received.clear();
+        assertEquals(200, sendTls("POST /a HTTP/1.1\r\nHost: example.com:8443\r\nContent-Length: 0\r\n" + CLOSE + "\r\n").status);
+        sourceMap = receiver.onlyMessage().getSourceMap();
+        assertEquals("https://example.com:8443/a", sourceMap.get("url"));
+        assertEquals("https://example.com:8443/a", sourceMap.get("uri"));
+    }
+
     @Test
     public void testPercentEncodingStaysInThePathAndIsDecodedInParameters() throws Exception {
         start(new HttpReceiverProperties());
@@ -192,6 +237,8 @@ public class HttpReceiverRequestTest {
         for (String character : new String[] { "\"", "<", ">", "{", "}", "|", "^", "`", "[", "]" }) {
             assertPathPassedThrough("/a" + character + "b");
         }
+        // So is a DEL byte
+        assertPathPassedThrough("/a\u007fb");
     }
 
     @Test
@@ -459,6 +506,13 @@ public class HttpReceiverRequestTest {
         assertEquals(Collections.emptyList(), result.interim);
         assertEquals(200, result.status);
         assertEquals("hi", receiver.onlyMessage().getRawData());
+
+        // A request that says it has no body gets one
+        receiver.received.clear();
+        result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertEquals(Collections.singletonList(100), result.interim);
+        assertEquals(200, result.status);
+        assertEquals(1, receiver.received.size());
     }
 
     /**
@@ -520,6 +574,11 @@ public class HttpReceiverRequestTest {
         assertEquals("gzip", result.header("content-encoding"));
         assertEquals("ok-response", gunzip(result.body));
         assertEquals("zipped body", receiver.onlyMessage().getRawData());
+
+        // The response is compressed when the sender writes the encoding in upper case too
+        result = send("POST /a HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: GZIP\r\nContent-Length: 0\r\n" + CLOSE + "\r\n");
+        assertEquals("gzip", result.header("content-encoding"));
+        assertEquals("ok-response", gunzip(result.body));
     }
 
     @Test
@@ -910,10 +969,14 @@ public class HttpReceiverRequestTest {
     }
 
     private void start(HttpReceiverProperties properties) throws Exception {
+        start(properties, DefaultHttpConfiguration.class);
+    }
+
+    private void start(HttpReceiverProperties properties, Class<? extends HttpConfiguration> configurationClass) throws Exception {
         properties.getListenerConnectorProperties().setHost("127.0.0.1");
         properties.getListenerConnectorProperties().setPort("0");
 
-        receiver = new RecordingReceiver(properties);
+        receiver = new RecordingReceiver(properties, configurationClass);
 
         Channel channel = new TestChannel();
         channel.setChannelId(CHANNEL_ID);
@@ -1009,6 +1072,16 @@ public class HttpReceiverRequestTest {
         }
     }
 
+    private HttpResult sendTls(String request) throws Exception {
+        try (Socket socket = trustAll().getSocketFactory().createSocket("127.0.0.1", receiver.port())) {
+            socket.setSoTimeout(10000);
+            OutputStream out = socket.getOutputStream();
+            out.write(latin1(request));
+            out.flush();
+            return HttpResult.parse(IOUtils.toByteArray(socket.getInputStream()));
+        }
+    }
+
     private static byte[] latin1(String text) {
         return text.getBytes(StandardCharsets.ISO_8859_1);
     }
@@ -1089,9 +1162,11 @@ public class HttpReceiverRequestTest {
     private static class RecordingReceiver extends HttpReceiver {
 
         final List<RawMessage> received = Collections.synchronizedList(new ArrayList<RawMessage>());
+        final Class<? extends HttpConfiguration> configurationClass;
         volatile RuntimeException failWith;
 
-        RecordingReceiver(HttpReceiverProperties properties) {
+        RecordingReceiver(HttpReceiverProperties properties, Class<? extends HttpConfiguration> configurationClass) {
+            this.configurationClass = configurationClass;
             setChannelId(CHANNEL_ID);
             setMetaDataId(0);
             setConnectorProperties(properties);
@@ -1099,7 +1174,7 @@ public class HttpReceiverRequestTest {
 
         @Override
         protected String getConfigurationClass() {
-            return DefaultHttpConfiguration.class.getName();
+            return configurationClass.getName();
         }
 
         @Override
@@ -1122,6 +1197,56 @@ public class HttpReceiverRequestTest {
             assertEquals(1, received.size());
             return received.get(0);
         }
+    }
+
+    /**
+     * The core has no TLS listener. A plugin adds one by supplying its own HttpConfiguration, and
+     * this does the least such a plugin does: a TLS connector with Jetty's SecureRequestCustomizer.
+     */
+    public static class TlsHttpConfiguration extends DefaultHttpConfiguration {
+
+        @Override
+        public void configureReceiver(HttpReceiver connector) throws Exception {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(2048);
+            KeyPair keyPair = generator.generateKeyPair();
+            X500Name name = new X500Name("CN=localhost");
+            Date now = new Date();
+            X509Certificate certificate = new JcaX509CertificateConverter().getCertificate(new JcaX509v3CertificateBuilder(name, BigInteger.ONE, now, new Date(now.getTime() + 86400000L), name, keyPair.getPublic()).build(new JcaContentSignerBuilder("SHA256withRSA").build(keyPair.getPrivate())));
+            KeyStore keyStore = KeyStore.getInstance(KeyStore.getDefaultType());
+            keyStore.load(null, null);
+            keyStore.setKeyEntry("listener", keyPair.getPrivate(), "keypass".toCharArray(), new Certificate[] {
+                    certificate });
+
+            SslContextFactory.Server contextFactory = new SslContextFactory.Server();
+            contextFactory.setKeyStore(keyStore);
+            contextFactory.setKeyManagerPassword("keypass");
+
+            org.eclipse.jetty.server.HttpConfiguration httpConfig = new org.eclipse.jetty.server.HttpConfiguration();
+            httpConfig.addCustomizer(new SecureRequestCustomizer());
+
+            ServerConnector listener = new ServerConnector(connector.getServer(), new SslConnectionFactory(contextFactory, "http/1.1"), new HttpConnectionFactory(httpConfig));
+            listener.setHost(connector.getHost());
+            listener.setPort(connector.getPort());
+            connector.getServer().addConnector(listener);
+        }
+    }
+
+    private static SSLContext trustAll() throws Exception {
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(null, new TrustManager[] { new X509TrustManager() {
+            @Override
+            public void checkClientTrusted(X509Certificate[] chain, String authType) {}
+
+            @Override
+            public void checkServerTrusted(X509Certificate[] chain, String authType) {}
+
+            @Override
+            public X509Certificate[] getAcceptedIssuers() {
+                return new X509Certificate[0];
+            }
+        } }, null);
+        return context;
     }
 
     private static class TestDispatchResult extends DispatchResult {

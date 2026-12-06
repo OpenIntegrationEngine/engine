@@ -252,7 +252,7 @@ public class MirthWebServerTest {
         // Nothing above a context's folder is served, however the path is written. The key store is
         // in the folder above public_html. The backslash forms only mean anything on Windows, where
         // a backslash separates folders.
-        for (String path : new String[] { "/../keystore.jks", "/%2e%2e/keystore.jks", "/..%2Fkeystore.jks", "/..%5Ckeystore.jks", "/..\\keystore.jks", "/javadocs/..%5C..%5C..%5Ckeystore.jks", "/webstart/client-lib/..%5Ckeystore.jks", "/..;/keystore.jks" }) {
+        for (String path : new String[] { "/../keystore.jks", "/%2e%2e/keystore.jks", "/..%2Fkeystore.jks", "/..%5Ckeystore.jks", "/..\\keystore.jks", "/javadocs/..%5C..%5Ckeystore.jks", "/webstart/client-lib/..%5Ckeystore.jks", "/..;/keystore.jks" }) {
             String statusLine = statusLine("localhost", "GET " + path + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
             assertTrue(path + ": " + statusLine, statusLine.startsWith("HTTP/1.1 400 ") || statusLine.startsWith("HTTP/1.1 404 "));
         }

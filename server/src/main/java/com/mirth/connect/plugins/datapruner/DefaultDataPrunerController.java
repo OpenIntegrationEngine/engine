@@ -222,7 +222,9 @@ public class DefaultDataPrunerController extends DataPrunerController {
 
         String nextFireTime = handler.getNextFireTime();
 
-        if (!StringUtils.isEmpty(nextFireTime)) {
+        // The job is configured even when the pruner is disabled, so it has a next fire time, but
+        // it is only scheduled when the pruner is enabled.
+        if (isEnabled && !StringUtils.isEmpty(nextFireTime)) {
             statusMap.put("nextProcess", "Scheduled " + nextFireTime);
         }
 

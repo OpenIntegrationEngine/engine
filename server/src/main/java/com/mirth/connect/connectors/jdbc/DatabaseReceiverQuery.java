@@ -29,6 +29,7 @@ import com.mirth.connect.donkey.server.ConnectorTaskException;
 import com.mirth.connect.server.controllers.ContextFactoryController;
 import com.mirth.connect.server.controllers.ControllerFactory;
 import com.mirth.connect.server.userutil.MirthCachedRowSet;
+import com.mirth.connect.server.util.JtdsSupport;
 import com.mirth.connect.server.util.TemplateValueReplacer;
 import com.mirth.connect.server.util.javascript.MirthContextFactory;
 
@@ -310,7 +311,11 @@ public class DatabaseReceiverQuery implements DatabaseReceiverDelegate {
 
         // If a custom driver was not created, use the default one
         if (customDriver == null) {
-            Class.forName(connectorProperties.getDriver());
+            try {
+                Class.forName(connectorProperties.getDriver());
+            } catch (ClassNotFoundException cnfe) {
+                throw JtdsSupport.explainMissingDriver(connectorProperties.getDriver(), cnfe);
+            }
         }
     }
 

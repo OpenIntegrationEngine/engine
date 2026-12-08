@@ -1,7 +1,7 @@
 services:
   db:
     platform: linux/amd64
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    image: mcr.microsoft.com/mssql/server:2025-latest
     environment:
       ACCEPT_EULA: Y
       MSSQL_PID: Developer
@@ -17,7 +17,7 @@ services:
 
   db-init:
     platform: linux/amd64
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    image: mcr.microsoft.com/mssql/server:2025-latest
     depends_on:
       db:
         condition: service_healthy
@@ -36,7 +36,7 @@ services:
         condition: service_completed_successfully
     environment:
       DATABASE: sqlserver
-      DATABASE_URL: jdbc:jtds:sqlserver://db:1433/mirthdb
+      DATABASE_URL: jdbc:sqlserver://db:1433;databaseName=mirthdb;encrypt=true;trustServerCertificate=true
       DATABASE_USERNAME: sa
       DATABASE_PASSWORD: OieSqlServerPassw0rd!
       DATABASE_MAX_CONNECTIONS: 20
@@ -57,7 +57,7 @@ services:
   # resolved by the oie service, not the harness, so it is the same one the engine uses.
   harness:
     environment:
-      OIE_DB_DRIVER: net.sourceforge.jtds.jdbc.Driver
-      OIE_DB_URL: jdbc:jtds:sqlserver://db:1433/mirthdb
+      OIE_DB_DRIVER: com.microsoft.sqlserver.jdbc.SQLServerDriver
+      OIE_DB_URL: jdbc:sqlserver://db:1433;databaseName=mirthdb;encrypt=true;trustServerCertificate=true
       OIE_DB_USERNAME: sa
       OIE_DB_PASSWORD: OieSqlServerPassw0rd!

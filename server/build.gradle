@@ -658,7 +658,6 @@ def serverJar = tasks.register('serverJar', Jar) {
         include 'com/mirth/connect/plugins/*.class'
         include 'com/mirth/connect/connectors/*.class'
         include 'org/**'
-        include 'net/sourceforge/jtds/ssl/**'
         exclude 'com/mirth/connect/server/launcher/**'
         exclude 'org/dcm4che2/**'
     }

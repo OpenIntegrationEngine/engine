@@ -11,6 +11,7 @@ package com.mirth.connect.server.controllers;
 
 import java.io.File;
 import java.io.InputStream;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -29,6 +30,7 @@ import com.mirth.connect.plugins.ResourcePlugin;
 import com.mirth.connect.plugins.ServerPlugin;
 import com.mirth.connect.plugins.ServicePlugin;
 import com.mirth.connect.plugins.TransmissionModeProvider;
+import com.mirth.connect.plugins.ValueReplacerPlugin;
 import com.mirth.connect.server.tools.ClassPathResource;
 
 public abstract class ExtensionController extends Controller {
@@ -217,6 +219,14 @@ public abstract class ExtensionController extends Controller {
     public abstract Map<String, ResourcePlugin> getResourcePlugins();
 
     public abstract Map<String, TransmissionModeProvider> getTransmissionModeProviders();
+
+    /**
+     * Returns the loaded value replacer plugins, keyed by plugin point name. Not abstract so that
+     * existing ExtensionController implementations keep compiling.
+     */
+    public Map<String, ValueReplacerPlugin> getValueReplacerPlugins() {
+        return Collections.emptyMap();
+    }
 
     public abstract AuthorizationPlugin getAuthorizationPlugin();
 

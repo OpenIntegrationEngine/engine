@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -48,6 +49,7 @@ import com.mirth.connect.donkey.server.data.DonkeyDao;
 import com.mirth.connect.donkey.server.data.DonkeyDaoFactory;
 import com.mirth.connect.donkey.server.event.EventDispatcher;
 import com.mirth.connect.donkey.server.event.MessageEvent;
+import com.mirth.connect.donkey.test.util.TestDispatcherProperties;
 import com.mirth.connect.donkey.util.MessageMaps;
 import com.mirth.connect.donkey.util.Serializer;
 
@@ -150,7 +152,11 @@ public class DestinationQueueTest {
     }
 
     private DestinationQueue newQueue(String groupBy, int threadCount, boolean rotate) {
-        DestinationQueue queue = new DestinationQueue(groupBy, threadCount, true, mock(Serializer.class), messageMaps);
+        return newQueue(groupBy, threadCount, rotate, true);
+    }
+
+    private DestinationQueue newQueue(String groupBy, int threadCount, boolean rotate, boolean regenerateTemplate) {
+        DestinationQueue queue = new DestinationQueue(groupBy, threadCount, regenerateTemplate, mock(Serializer.class), messageMaps);
         queue.eventDispatcher = dispatcher;
         queue.setRotate(rotate);
         queue.setDataSource(new ConnectorMessageQueueDataSource(CHANNEL_ID, SERVER_ID, META_DATA_ID, Status.QUEUED, rotate, daoFactory));
@@ -634,6 +640,54 @@ public class DestinationQueueTest {
         all.addAll(secondThread);
         Collections.sort(all);
         assertEquals(Arrays.asList(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L), all);
+    }
+
+    @Test
+    public void withRegenerateTemplateOffTheBucketComesFromTheSentThreadAssignmentVariable() throws Exception {
+        doReturn("deployed").when(messageMaps).get(eq(GROUP_BY), any(ConnectorMessage.class));
+        when(messageMaps.get(eq("sent"), any(ConnectorMessage.class))).thenAnswer(invocation -> groups.get(invocation.<ConnectorMessage> getArgument(1).getMessageId()));
+        TestDispatcherProperties sentProperties = new TestDispatcherProperties();
+        sentProperties.getDestinationConnectorProperties().setThreadAssignmentVariable("sent");
+        addMessage(1, "a");
+        addMessage(2, "b");
+        table.get(1L).setSentProperties(sentProperties);
+        table.get(2L).setSentProperties(sentProperties);
+        DestinationQueue queue = newQueue(GROUP_BY, 2, false, false);
+        ExecutorService first = newExecutor();
+        ExecutorService second = newExecutor();
+        on(first, () -> {
+            queue.registerThreadId();
+            return null;
+        });
+        on(second, () -> {
+            queue.registerThreadId();
+            return null;
+        });
+
+        assertEquals(Arrays.asList(1L), drain(first, queue));
+        assertEquals(Arrays.asList(2L), drain(second, queue));
+    }
+
+    @Test
+    public void withRegenerateTemplateOnTheBucketIsWorkedOutAgainOnEveryAcquire() throws Exception {
+        addMessage(1, "a");
+        addMessage(2, "b");
+        DestinationQueue queue = newQueue(GROUP_BY, 2, false);
+        ExecutorService first = newExecutor();
+        ExecutorService second = newExecutor();
+        on(first, () -> {
+            queue.registerThreadId();
+            return null;
+        });
+        on(second, () -> {
+            queue.registerThreadId();
+            return null;
+        });
+        assertEquals(Long.valueOf(2), idOf(on(second, queue::acquire)));
+
+        groups.put(1L, "b");
+
+        assertEquals(Long.valueOf(1), idOf(on(second, queue::acquire)));
     }
 
     @Test

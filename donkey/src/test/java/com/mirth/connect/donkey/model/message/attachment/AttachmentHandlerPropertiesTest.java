@@ -51,6 +51,12 @@ public class AttachmentHandlerPropertiesTest {
     }
 
     @Test
+    public void notEqualToNullOrAnotherType() {
+        assertFalse(propertiesOf("class", "type", "key", "value").equals("class"));
+        assertFalse(propertiesOf("class", "type", "key", "value").equals(null));
+    }
+
+    @Test
     public void purgedPropertiesContainOnlyTheType() {
         Map<String, Object> purged = propertiesOf("class", "type", "key", "value").getPurgedProperties();
 

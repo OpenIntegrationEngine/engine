@@ -129,6 +129,18 @@ public class DestinationChainTest {
     }
 
     @Test
+    public void receivedMessageIsTransformedWhenSendWillBeAttemptedEvenIfQueueTransforms() throws Exception {
+        DestinationConnector connector = connectors.get(1);
+        when(connector.includeFilterTransformerInQueue()).thenReturn(true);
+        ConnectorMessage message = createMessage(1, Status.RECEIVED);
+
+        chainFor(message).call();
+
+        verify(connector).transform(dao, message, Status.RECEIVED, true);
+        verify(connector, never()).updateQueuedStatus(any(), any(), any());
+    }
+
+    @Test
     public void receivedMessageIsOnlyMarkedQueuedWhenSendIsNotAttemptedAndQueueTransforms() throws Exception {
         DestinationConnector connector = connectors.get(1);
         when(connector.willAttemptSend()).thenReturn(false);

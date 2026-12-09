@@ -32,7 +32,7 @@ public class ResponseTest {
         assertEquals(Status.QUEUED, enabled.getStatus());
 
         Response disabled = new Response(Status.QUEUED, "message");
-        assertNotNull(disabled.fixStatus(false));
+        assertTrue(disabled.fixStatus(false).contains("QUEUED"));
         assertEquals(Status.ERROR, disabled.getStatus());
     }
 
@@ -79,6 +79,7 @@ public class ResponseTest {
         assertEquals("statusMessage", copy.getStatusMessage());
         assertEquals("error", copy.getError());
         assertTrue(copy.isValidate());
+        assertFalse(new Response(new Response(Status.SENT, "message", "statusMessage", "error", false)).isValidate());
     }
 
     @Test

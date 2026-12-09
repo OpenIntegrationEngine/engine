@@ -294,6 +294,38 @@ public class DestinationConnectorQueueThreadTest {
     }
 
     @Test
+    public void rotatedQueueDoesNotWaitRetryIntervalBeforeItHasRotated() throws Exception {
+        destinationProperties.setRetryIntervalMillis(60_000);
+        destinationProperties.setRotate(true);
+        when(queue.isRotate()).thenReturn(true);
+        when(queue.hasBeenRotated()).thenReturn(false);
+        ConnectorMessage newer = queuedMessageWithSent(2);
+        ConnectorMessage older = queuedMessageWithSent(1);
+        queueHolds(newer, older);
+        connector.results.add(new Response(Status.QUEUED, "later"));
+
+        runToCompletion();
+
+        assertEquals(Arrays.asList(newer, older), connector.sentMessages);
+    }
+
+    @Test
+    public void olderMessageWithoutQueueRotationDoesNotWaitRetryInterval() throws Exception {
+        destinationProperties.setRetryIntervalMillis(60_000);
+        destinationProperties.setRotate(true);
+        when(queue.isRotate()).thenReturn(false);
+        when(queue.hasBeenRotated()).thenReturn(true);
+        ConnectorMessage newer = queuedMessageWithSent(2);
+        ConnectorMessage older = queuedMessageWithSent(1);
+        queueHolds(newer, older);
+        connector.results.add(new Response(Status.QUEUED, "later"));
+
+        runToCompletion();
+
+        assertEquals(Arrays.asList(newer, older), connector.sentMessages);
+    }
+
+    @Test
     public void emptyQueueDoesNotOpenADao() throws Exception {
         queueHolds();
 
@@ -471,6 +503,9 @@ public class DestinationConnectorQueueThreadTest {
         assertEquals(1, connector.sentProperties.size());
         assertSame(cached, connector.sentProperties.get(0));
         verify(serializer, never()).deserialize(anyString(), eq(ConnectorProperties.class));
+        verify(filterTransformerExecutor, never()).processConnectorMessage(any());
+        assertTrue(connector.replacedFor.isEmpty());
+        verify(dao, never()).storeMessageContent(any());
     }
 
     @Test

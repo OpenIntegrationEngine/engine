@@ -274,14 +274,15 @@ public class ChannelLifecycleTest {
         List<String> order = Collections.synchronizedList(new ArrayList<String>());
         CountDownLatch registered = new CountDownLatch(1);
         CountDownLatch finish = new CountDownLatch(1);
+        Thread stopper = Thread.currentThread();
         Thread dispatcher = new Thread(() -> {
             Thread self = Thread.currentThread();
             channel.addDispatchThread(self);
             registered.countDown();
             try {
                 boolean released = finish.await(10, TimeUnit.SECONDS);
-                // Slow cleanup after release, so a stop that doesn't wait takes the lock first.
-                Thread.sleep(200);
+                // Finish only once stop sleeps in its wait for dispatch threads, so a stop that doesn't wait takes the lock first.
+                awaitBlockedIn(stopper, "sleep", "stop");
                 order.add(released ? "dispatch finished" : "dispatch timed out");
             } catch (InterruptedException e) {
                 throw new IllegalStateException(e);
@@ -326,10 +327,11 @@ public class ChannelLifecycleTest {
     @Test
     public void stopWaitsForTheSourceQueueThreadsToFinish() throws Exception {
         runSourceQueueThreadsBlockedInPoll(2);
+        Thread stopper = Thread.currentThread();
         doAnswer(invocation -> {
             releaseSourceQueuePoll.await();
-            // Slow return after release, so a stop that doesn't wait returns while the threads still run.
-            Thread.sleep(200);
+            // Return only once stop joins these threads, so a stop that doesn't wait returns while they still run.
+            awaitBlockedIn(stopper, "join", "stopSourceQueue");
             return null;
         }).when(sourceQueue).poll(anyLong(), any(TimeUnit.class));
         channel.start(null);
@@ -399,6 +401,7 @@ public class ChannelLifecycleTest {
         CountDownLatch registered = new CountDownLatch(1);
         AtomicBoolean interrupted = new AtomicBoolean();
         AtomicBoolean finished = new AtomicBoolean();
+        Thread halter = Thread.currentThread();
         Thread dispatcher = new Thread(() -> {
             Thread self = Thread.currentThread();
             channel.addDispatchThread(self);
@@ -407,15 +410,8 @@ public class ChannelLifecycleTest {
                 Thread.sleep(10000);
             } catch (InterruptedException e) {
                 interrupted.set(true);
-                // Slow cleanup after the interrupt, so halt returning early leaves finished false.
-                long cleanupEnds = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(200);
-                while (System.nanoTime() < cleanupEnds) {
-                    try {
-                        Thread.sleep(10);
-                    } catch (InterruptedException again) {
-                        // halt interrupts dispatch threads twice; keep cleaning up
-                    }
-                }
+                // Finish only once halt sleeps in its wait for dispatch threads, so halt returning early leaves finished false.
+                awaitBlockedIn(halter, "sleep", "halt");
             } finally {
                 finished.set(true);
                 channel.removeDispatchThread(self);
@@ -681,6 +677,27 @@ public class ChannelLifecycleTest {
             releaseSourceQueuePoll.await();
             return null;
         });
+    }
+
+    // Spins rather than sleeps: halt interrupts dispatch threads twice, and a sleep here would throw.
+    private static void awaitBlockedIn(Thread thread, String threadMethod, String channelMethod) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!isBlockedIn(thread, threadMethod, channelMethod) && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+    }
+
+    private static boolean isBlockedIn(Thread thread, String threadMethod, String channelMethod) {
+        boolean inThreadMethod = false;
+        for (StackTraceElement frame : thread.getStackTrace()) {
+            if (frame.getClassName().equals(Channel.class.getName())) {
+                return inThreadMethod && frame.getMethodName().equals(channelMethod);
+            }
+            if (frame.getClassName().equals(Thread.class.getName()) && frame.getMethodName().equals(threadMethod)) {
+                inThreadMethod = true;
+            }
+        }
+        return false;
     }
 
     private long sourceQueueThreadCount() {

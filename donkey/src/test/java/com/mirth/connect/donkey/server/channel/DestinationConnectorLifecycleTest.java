@@ -513,6 +513,50 @@ public class DestinationConnectorLifecycleTest {
     }
 
     @Test
+    public void stopWhenOnStopThrowsConnectorTaskExceptionWrappingAnInterruptRethrowsTheInterrupt() throws Exception {
+        InterruptedException interrupt = new InterruptedException();
+        connector.onStopHook = () -> {
+            throw new ConnectorTaskException(interrupt);
+        };
+
+        InterruptedException thrown = assertThrows(InterruptedException.class, () -> connector.stop());
+
+        assertSame(interrupt, thrown);
+    }
+
+    @Test
+    public void stopInterruptsQueueThreadWaitingOutTheRetryInterval() throws Exception {
+        enableQueue(false, 1);
+        destinationProperties.setRetryIntervalMillis((int) TimeUnit.SECONDS.toMillis(AWAIT_SECONDS * 3));
+        queueMessage(1);
+        pendingMessages.peek().setAttemptedFirst(true);
+        connector.start();
+        connector.startQueue();
+        awaitRegistrations(1);
+        AtomicBoolean waiting = ((DestinationConnector.DestinationQueueThread) queueThreads.get(0)).getWaitingRetryInterval();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(AWAIT_SECONDS);
+        while (!waiting.get() && System.nanoTime() < deadline) {
+            LockSupport.parkNanos(1_000_000L);
+        }
+        assertTrue(waiting.get());
+
+        Thread stopper = new Thread(() -> {
+            try {
+                connector.stop();
+            } catch (Throwable t) {
+                unexpected.add(t);
+            }
+        });
+        workers.add(stopper);
+        stopper.start();
+        joinWorker(stopper);
+
+        assertFalse(queueThreads.get(0).isAlive());
+        assertTrue(connector.sends.isEmpty());
+        assertEquals(DeployedState.STOPPED, connector.getCurrentState());
+    }
+
+    @Test
     public void haltInterruptsQueueThreadsBlockedInSendJoinsThemAndEndsStopped() throws Exception {
         enableQueue(false, 2);
         CountDownLatch entered = new CountDownLatch(2);

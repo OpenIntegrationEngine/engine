@@ -11,6 +11,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.clearInvocations;
@@ -309,6 +310,35 @@ public class ChannelProcessTest {
 
         assertSame(first, chain1.startMessage);
         assertSame(second, chain2.startMessage);
+    }
+
+    @Test
+    public void transformedSource_commitsTheDestinationMessagesBeforeAnyChainRuns() throws Exception {
+        ConnectorMessage source = sourceMessage(5L);
+        RecordingChainProvider chain = addChain(1);
+        Runnable chainStarted = mock(Runnable.class);
+        chain.behavior = start -> {
+            chainStarted.run();
+            return new ArrayList<ConnectorMessage>(Collections.singletonList(start));
+        };
+        transformSourceTo(Status.TRANSFORMED);
+
+        channel.process(source, false);
+
+        InOrder order = inOrder(dao, chainStarted);
+        order.verify(dao).insertConnectorMessage(any(ConnectorMessage.class), eq(true), eq(true));
+        order.verify(dao).commit();
+        order.verify(chainStarted).run();
+    }
+
+    @Test
+    public void process_returnsAFinalMessageWithTheChannelServerId() throws Exception {
+        ConnectorMessage source = sourceMessage(5L);
+        transformSourceTo(Status.FILTERED);
+
+        Message result = channel.process(source, false);
+
+        assertEquals(SERVER_ID, result.getServerId());
     }
 
     @Test
@@ -653,6 +683,62 @@ public class ChannelProcessTest {
         assertSame(failure, e);
         verify(dao).rollback();
         verify(dao).close();
+    }
+
+    @Test
+    public void finishMessage_withoutDestinationQueues_removesContentInTheSameTransaction() throws Exception {
+        channel.getStorageSettings().setRemoveContentOnCompletion(true);
+        ConnectorMessage source = sourceMessage(5L);
+        source.setStatus(Status.TRANSFORMED);
+        Message message = messageOf(source);
+
+        channel.finishMessage(message, true);
+
+        InOrder order = inOrder(dao);
+        order.verify(dao).markAsProcessed(CHANNEL_ID, 5L);
+        order.verify(dao).deleteMessageContent(CHANNEL_ID, 5L);
+        order.verify(dao).commit(true);
+        verify(dao, times(1)).deleteMessageContent(CHANNEL_ID, 5L);
+        verify(dao, never()).getConnectorMessageStatuses(any(String.class), anyLong(), anyBoolean());
+    }
+
+    @Test
+    public void finishMessage_withDestinationQueues_removesContentOnlyAfterTheCommit() throws Exception {
+        channel.getStorageSettings().setRemoveContentOnCompletion(true);
+        RecordingChainProvider chain = addChain(1);
+        when(chain.getDestinationConnectors().get(1).isQueueEnabled()).thenReturn(true);
+        when(dao.getConnectorMessageStatuses(CHANNEL_ID, 5L, false)).thenReturn(Collections.singletonMap(0, Status.TRANSFORMED));
+        ConnectorMessage source = sourceMessage(5L);
+        source.setStatus(Status.TRANSFORMED);
+        Message message = messageOf(source);
+
+        channel.finishMessage(message, true);
+
+        InOrder order = inOrder(dao);
+        order.verify(dao).markAsProcessed(CHANNEL_ID, 5L);
+        order.verify(dao).commit(true);
+        order.verify(dao).getConnectorMessageStatuses(CHANNEL_ID, 5L, false);
+        order.verify(dao).deleteMessageContent(CHANNEL_ID, 5L);
+        order.verify(dao).commit();
+        verify(dao, times(1)).deleteMessageContent(CHANNEL_ID, 5L);
+    }
+
+    @Test
+    public void finishMessage_withDestinationQueuesNotMarkingProcessed_neverRemovesContent() throws Exception {
+        channel.getStorageSettings().setRemoveContentOnCompletion(true);
+        RecordingChainProvider chain = addChain(1);
+        when(chain.getDestinationConnectors().get(1).isQueueEnabled()).thenReturn(true);
+        when(dao.getConnectorMessageStatuses(CHANNEL_ID, 5L, false)).thenReturn(Collections.singletonMap(0, Status.TRANSFORMED));
+        ConnectorMessage source = sourceMessage(5L);
+        source.setStatus(Status.TRANSFORMED);
+        Message message = messageOf(source);
+        when(postProcessor.doPostProcess(message)).thenThrow(new DonkeyException("post-processor failed", "formatted post-processor error"));
+
+        channel.finishMessage(message, false);
+
+        verify(dao).commit(true);
+        verify(dao, never()).getConnectorMessageStatuses(any(String.class), anyLong(), anyBoolean());
+        verify(dao, never()).deleteMessageContent(any(String.class), anyLong());
     }
 
     @Test

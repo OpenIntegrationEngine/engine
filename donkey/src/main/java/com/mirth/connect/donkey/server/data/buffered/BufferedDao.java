@@ -142,6 +142,7 @@ public class BufferedDao implements DonkeyDao {
                     case DELETE_MESSAGE_ATTACHMENTS: dao.deleteMessageAttachments((String) p[0], (Long) p[1]); break;
                     case CREATE_CHANNEL: dao.createChannel((String) p[0], (Long) p[1]); break;
                     case REMOVE_CHANNEL: dao.removeChannel((String) p[0]); break;
+                    case CHECK_CHANNEL_TABLES: dao.checkAndCreateChannelTables(); break;
                     case ADD_META_DATA_COLUMN: dao.addMetaDataColumn((String) p[0], (MetaDataColumn) p[1]); break;
                     case REMOVE_META_DATA_COLUMN: dao.removeMetaDataColumn((String) p[0], (String) p[1]); break;
                     case RESET_STATISTICS: dao.resetStatistics((String) p[0], (Integer) p[1], (Set<Status>) p[2]); break;

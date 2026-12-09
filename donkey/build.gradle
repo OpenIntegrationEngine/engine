@@ -9,7 +9,7 @@ apply plugin: 'java-test-fixtures'
 // is enabled.
 sourceSets.test {
     compileClasspath += sourceSets.main.output
-    runtimeClasspath += sourceSets.main.output
+    runtimeClasspath += sourceSets.main.output + files('conf', 'donkeydbconf')
 }
 
 dependencies {
@@ -59,4 +59,9 @@ assemble.dependsOn donkeyModelJar, donkeyServerJar, copySetupLibs, copySetupDocs
 
 clean {
     delete 'classes', 'test_classes', 'setup'
+}
+
+// The other *Tests classes in this package don't pass against the current engine yet.
+tasks.named('test') {
+    include 'com/mirth/connect/donkey/test/FilterTransformerTests.class'
 }

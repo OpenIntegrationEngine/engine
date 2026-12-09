@@ -32,6 +32,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 import com.mirth.connect.donkey.model.channel.DebugOptions;
+import com.mirth.connect.donkey.model.channel.MetaDataColumn;
+import com.mirth.connect.donkey.model.channel.MetaDataColumnType;
 import com.mirth.connect.donkey.model.event.DeployedStateEventType;
 import com.mirth.connect.donkey.model.event.Event;
 import com.mirth.connect.donkey.model.message.Status;
@@ -210,6 +212,22 @@ public class ChannelDeployTest {
         channel.deploy();
 
         verify(channelController).initChannelStorage(CHANNEL_ID);
+    }
+
+    @Test
+    public void deployUpdatesTheCustomMetaDataColumnsBeforeDeployingConnectors() throws Exception {
+        DonkeyDao dao = daoFactory.getDao();
+        MetaDataColumn added = new MetaDataColumn("ADDED", MetaDataColumnType.STRING, "added");
+        when(dao.getMetaDataColumns(CHANNEL_ID)).thenReturn(Arrays.asList(new MetaDataColumn("REMOVED", MetaDataColumnType.STRING, "removed")));
+        channel.setMetaDataColumns(Arrays.asList(added));
+
+        channel.deploy();
+
+        InOrder order = inOrder(dao, sourceConnector);
+        order.verify(dao).addMetaDataColumn(CHANNEL_ID, added);
+        order.verify(dao).removeMetaDataColumn(CHANNEL_ID, "REMOVED");
+        order.verify(dao).commit();
+        order.verify(sourceConnector).onDeploy();
     }
 
     @Test

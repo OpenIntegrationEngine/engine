@@ -70,6 +70,7 @@ import com.mirth.connect.plugins.ResourcePlugin;
 import com.mirth.connect.plugins.ServerPlugin;
 import com.mirth.connect.plugins.ServicePlugin;
 import com.mirth.connect.plugins.TransmissionModeProvider;
+import com.mirth.connect.plugins.ValueReplacerPlugin;
 import com.mirth.connect.server.ExtensionLoader;
 import com.mirth.connect.server.extprops.ExtensionStatuses;
 import com.mirth.connect.server.migration.Migrator;
@@ -98,6 +99,7 @@ public class DefaultExtensionController extends ExtensionController {
     private Map<String, DataTypeServerPlugin> dataTypePlugins = new LinkedHashMap<String, DataTypeServerPlugin>();
     private Map<String, ResourcePlugin> resourcePlugins = new LinkedHashMap<String, ResourcePlugin>();
     private Map<String, TransmissionModeProvider> transmissionModeProviders = new LinkedHashMap<String, TransmissionModeProvider>();
+    private Map<String, ValueReplacerPlugin> valueReplacerPlugins = new LinkedHashMap<String, ValueReplacerPlugin>();
     private MultiFactorAuthenticationPlugin multiFactorAuthenticationPlugin = null;
     private AuthorizationPlugin authorizationPlugin = null;
     private ExtensionLoader extensionLoader = ExtensionLoader.getInstance();
@@ -286,6 +288,13 @@ public class DefaultExtensionController extends ExtensionController {
                         logger.debug("Successfully loaded transmission mode provider plugin: " + transmissionModeProvider.getPluginPointName());
                     }
 
+                    if (serverPlugin instanceof ValueReplacerPlugin) {
+                        ValueReplacerPlugin valueReplacerPlugin = (ValueReplacerPlugin) serverPlugin;
+                        valueReplacerPlugins.put(valueReplacerPlugin.getPluginPointName(), valueReplacerPlugin);
+                        serverPlugins.add(valueReplacerPlugin);
+                        logger.debug("Successfully loaded value replacer plugin: " + valueReplacerPlugin.getPluginPointName());
+                    }
+
                     if (serverPlugin instanceof AuthorizationPlugin) {
                         AuthorizationPlugin authorizationPlugin = (AuthorizationPlugin) serverPlugin;
 
@@ -347,6 +356,11 @@ public class DefaultExtensionController extends ExtensionController {
     @Override
     public Map<String, TransmissionModeProvider> getTransmissionModeProviders() {
         return transmissionModeProviders;
+    }
+
+    @Override
+    public Map<String, ValueReplacerPlugin> getValueReplacerPlugins() {
+        return valueReplacerPlugins;
     }
 
     @Override

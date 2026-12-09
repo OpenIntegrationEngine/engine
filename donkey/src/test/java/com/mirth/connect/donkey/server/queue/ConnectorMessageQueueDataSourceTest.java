@@ -9,6 +9,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -117,6 +118,7 @@ public class ConnectorMessageQueueDataSourceTest {
         assertTrue(dataSource(false).getItems(0, 10).isEmpty());
 
         verifyPageRead(1, 0, 10, null, null);
+        verify(dao, never()).getConnectorMessages(CHANNEL_ID, SERVER_ID, META_DATA_ID, STATUS, 0, 10, 0L, null);
     }
 
     @Test
@@ -177,6 +179,20 @@ public class ConnectorMessageQueueDataSourceTest {
 
         dataSource.getItems(0, 10);
         verifyPageRead(1, 0, 10, 31L, 50L);
+    }
+
+    @Test
+    public void setLastItemMovesPastAMessageIdEqualToTheCurrentRotationPoint() {
+        when(dao.getConnectorMessageMaxMessageId(CHANNEL_ID, SERVER_ID, META_DATA_ID, STATUS)).thenReturn(20L);
+        stubPage(12L, 20L, 0, 10, 13);
+        ConnectorMessageQueueDataSource dataSource = dataSource(true);
+
+        dataSource.setLastItem(message(10));
+        dataSource.setLastItem(message(11));
+        dataSource.rotateQueue();
+
+        dataSource.getItems(0, 10);
+        verifyPageRead(1, 0, 10, 12L, 20L);
     }
 
     @Test
@@ -282,6 +298,24 @@ public class ConnectorMessageQueueDataSourceTest {
         verifyPageRead(1, 0, 10, 11L, 20L);
         verifyPageRead(2, 0, 10, 0L, null);
         assertFalse(dataSource.isQueueRotated());
+    }
+
+    @Test
+    public void getItemsStartingANewCycleForgetsTheLastItem() {
+        when(dao.getConnectorMessageMaxMessageId(CHANNEL_ID, SERVER_ID, META_DATA_ID, STATUS)).thenReturn(20L);
+        stubPage(11L, 20L, 0, 10);
+        stubPage(0L, null, 0, 10, 1, 2);
+        stubPage(4L, 20L, 0, 10, 5);
+        ConnectorMessageQueueDataSource dataSource = dataSource(true);
+        dataSource.setLastItem(message(10));
+        dataSource.rotateQueue();
+        dataSource.getItems(0, 10);
+
+        dataSource.setLastItem(message(3));
+        dataSource.rotateQueue();
+
+        assertEquals(Arrays.asList(5L), new ArrayList<Long>(dataSource.getItems(0, 10).keySet()));
+        verifyPageRead(1, 0, 10, 4L, 20L);
     }
 
     @Test

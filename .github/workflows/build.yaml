@@ -112,6 +112,25 @@ jobs:
       - name: Expose GitHub Actions runtime for buildx cache
         uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
+      # Used when the layer cache misses and Gradle runs again.
+      - name: Restore Gradle dependencies
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gradle-cache
+          key: gradle-${{ hashFiles('**/*.gradle', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+
+      - name: Inject Gradle cache into Docker build
+        uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
+        with:
+          cache-map: |
+            {
+              "${{ runner.temp }}/gradle-cache/caches": { "target": "/home/ubuntu/.gradle/caches", "uid": 1000, "gid": 1000 },
+              "${{ runner.temp }}/gradle-cache/wrapper": { "target": "/home/ubuntu/.gradle/wrapper", "uid": 1000, "gid": 1000 }
+            }
+          scratch-dir: ${{ runner.temp }}/buildkit-cache-dance
+          skip-extraction: true
+
       # Read-only: the build job populates this cache, and concurrent writers
       # from the matrix would just fight over the same scope.
       - name: Run integration tests

@@ -15,6 +15,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.annotation.Annotation;
+import java.net.InetSocketAddress;
 import java.nio.file.Paths;
 import java.security.KeyStore;
 import java.sql.Connection;
@@ -56,6 +57,7 @@ import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpVersion;
 import org.eclipse.jetty.http.MimeTypes;
 import org.eclipse.jetty.server.Connector;
+import org.eclipse.jetty.server.ForwardedRequestCustomizer;
 import org.eclipse.jetty.server.HttpConfiguration;
 import org.eclipse.jetty.server.HttpConnectionFactory;
 import org.eclipse.jetty.server.LowResourceMonitor;
@@ -82,6 +84,7 @@ import org.eclipse.jetty.server.session.SessionHandler;
 import org.eclipse.jetty.servlet.FilterHolder;
 import org.eclipse.jetty.servlet.ServletContextHandler;
 import org.eclipse.jetty.servlet.ServletHolder;
+import org.eclipse.jetty.util.InetAddressSet;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.eclipse.jetty.webapp.Configuration;
 import org.eclipse.jetty.webapp.WebAppContext;
@@ -153,6 +156,7 @@ public class MirthWebServer extends Server {
             HttpConfiguration config = new HttpConfiguration();
             config.setSendServerVersion(false);
             config.setSendXPoweredBy(false);
+            addTrustedProxyCustomizer(config, mirthProperties);
             connector = new ServerConnector(this, new HttpConnectionFactory(config));
             connector.setName(CONNECTOR);
             connector.setHost(mirthProperties.getString("http.host", "0.0.0.0"));
@@ -402,6 +406,7 @@ public class MirthWebServer extends Server {
         config.addCustomizer(new SecureRequestCustomizer());
         config.setSendServerVersion(false);
         config.setSendXPoweredBy(false);
+        addTrustedProxyCustomizer(config, mirthProperties);
 
         ServerConnector sslConnector = new ServerConnector(this, new SslConnectionFactory(contextFactory, HttpVersion.HTTP_1_1.asString()), new HttpConnectionFactory(config));
 
@@ -437,6 +442,41 @@ public class MirthWebServer extends Server {
         contextFactory.setIncludeCipherSuites(MirthSSLUtil.getEnabledHttpsCipherSuites(configurationController.getHttpsCipherSuites()));
 
         return sslConnector;
+    }
+
+    /**
+     * Applies X-Forwarded-* and Forwarded headers only to requests whose connection comes from an
+     * address listed in "server.api.trustedproxies" (addresses, CIDR blocks or ranges, comma
+     * separated). If the property is blank, nothing is added and the headers are ignored, as before.
+     */
+    static void addTrustedProxyCustomizer(HttpConfiguration config, PropertiesConfiguration mirthProperties) {
+        String[] proxies = StringUtils.split(mirthProperties.getString("server.api.trustedproxies", ""), ',');
+        if (proxies.length > 0) {
+            config.addCustomizer(new TrustedProxyCustomizer(proxies));
+        }
+    }
+
+    static class TrustedProxyCustomizer implements HttpConfiguration.Customizer {
+        private final InetAddressSet trusted = new InetAddressSet();
+        private final ForwardedRequestCustomizer forwarded = new ForwardedRequestCustomizer();
+
+        TrustedProxyCustomizer(String[] proxies) {
+            for (String proxy : proxies) {
+                try {
+                    trusted.add(proxy.trim());
+                } catch (IllegalArgumentException e) {
+                    LogManager.getLogger(MirthWebServer.class).error("Invalid value \"" + proxy.trim() + "\" in server.api.trustedproxies, expected an IP address, CIDR block or range. It will be ignored.");
+                }
+            }
+        }
+
+        @Override
+        public void customize(Connector connector, HttpConfiguration config, Request request) {
+            InetSocketAddress peer = request.getHttpChannel().getEndPoint().getRemoteAddress();
+            if (peer != null && trusted.test(peer.getAddress())) {
+                forwarded.customize(connector, config, request);
+            }
+        }
     }
 
     private ServletContextHandler createApiServletContextHandler(String contextPath, String baseAPI, boolean apiAllowHTTP, Version version, PropertiesConfiguration mirthProperties) {

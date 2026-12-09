@@ -21,6 +21,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
+import java.util.Properties;
 import java.util.Timer;
 import java.util.TimerTask;
 
@@ -63,6 +64,8 @@ import com.mirth.connect.server.controllers.UserController;
 import com.mirth.connect.server.logging.JuliToLog4JService;
 import com.mirth.connect.server.logging.LogOutputStream;
 import com.mirth.connect.server.logging.MirthLog4jFilter;
+import com.mirth.connect.server.util.JtdsSupport;
+import com.mirth.connect.server.util.JtdsUsageScanner;
 import com.mirth.connect.server.util.NetworkUtil;
 import com.mirth.connect.server.util.ResourceUtil;
 import com.mirth.connect.server.util.SqlConfig;
@@ -224,8 +227,13 @@ public class Mirth extends Thread {
         // Refresh the in-memory config in case the configuration controller changed it
         configurationController.updatePropertiesConfiguration(mirthProperties);
 
+        if (!checkJtdsServerDriver()) {
+            // Same exit as the other fatal database errors below
+            System.exit(0);
+        }
+
         try {
-            int maxRetry = configurationController.getDatabaseSettings().getDatabaseConnectionMaxRetry();
+            int maxRetry =configurationController.getDatabaseSettings().getDatabaseConnectionMaxRetry();
             int maxRetryTimeout = configurationController.getDatabaseSettings().getDatabaseConnectionMaxRetryWaitTimeInMs();
             do {
                 try {
@@ -391,6 +399,8 @@ public class Mirth extends Thread {
             }
             scriptController.compileGlobalScripts(contextFactory, false);
 
+            new JtdsUsageScanner().reportIfPending();
+
             engineController.startupDeploy(configurationController.isStartupDeploy());
         } catch (Exception e) {
             logger.error(e);
@@ -405,6 +415,35 @@ public class Mirth extends Thread {
             Timer timer = new Timer();
             timer.schedule(new UsageSenderTask(), 0, ConnectServiceUtil.MILLIS_PER_DAY);
         }
+    }
+
+    /**
+     * jTDS is no longer bundled. If mirth.properties still selects it and the user hasn't supplied
+     * the jar, explain how to fix that instead of letting the pool fail with "No suitable driver".
+     *
+     * @return false if startup can't continue
+     */
+    private boolean checkJtdsServerDriver() {
+        Properties dbProperties;
+        try {
+            dbProperties = configurationController.getDatabaseSettings().getProperties();
+        } catch (Exception e) {
+            // Let the connection pool report it
+            return true;
+        }
+
+        List<String> jtdsUrlProperties = JtdsSupport.getJtdsUrlProperties(dbProperties);
+        if (jtdsUrlProperties.isEmpty()) {
+            return true;
+        }
+
+        if (JtdsSupport.isDriverAvailable(getClass().getClassLoader())) {
+            logger.warn(JtdsSupport.getUnsupportedServerDriverWarning());
+            return true;
+        }
+
+        logger.error("Error establishing connection to database, aborting startup. " + JtdsSupport.getMissingServerDriverMessage(dbProperties, jtdsUrlProperties));
+        return false;
     }
 
     /**

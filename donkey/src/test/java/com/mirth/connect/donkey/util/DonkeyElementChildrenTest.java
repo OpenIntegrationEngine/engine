@@ -116,11 +116,13 @@ public class DonkeyElementChildrenTest {
     public void addChildElementIfNotExistsWithoutContentAddsAnEmptyChild() throws Exception {
         DonkeyElement root = new DonkeyElement("<a/>");
 
-        root.addChildElementIfNotExists("c");
-        root.addChildElementIfNotExists("c");
+        DonkeyElement added = root.addChildElementIfNotExists("c");
+        DonkeyElement existing = root.addChildElementIfNotExists("c");
 
         assertEquals(1, root.getChildElements().size());
         assertEquals("", root.getChildElement("c").getTextContent());
+        assertEquals("c", added.getNodeName());
+        assertEquals("c", existing.getNodeName());
     }
 
     @Test

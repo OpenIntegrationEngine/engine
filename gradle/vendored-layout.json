@@ -318,8 +318,6 @@
   "org.glassfish.jaxb:jaxb-runtime": "javax/jaxb",
   "org.glassfish.jaxb:txw2": "javax/jaxb/ext",
   "org.glassfish.jersey.bundles.repackaged:jersey-guava": "jersey",
-  "org.glassfish.jersey.containers:jersey-container-jetty-http": "jersey",
-  "org.glassfish.jersey.containers:jersey-container-jetty-servlet": "jersey",
   "org.glassfish.jersey.containers:jersey-container-servlet": "jersey",
   "org.glassfish.jersey.containers:jersey-container-servlet-core": "jersey",
   "org.glassfish.jersey.core:jersey-client": "jersey",

@@ -75,6 +75,17 @@ public class ResponseHandlerTest {
     }
 
     @Test
+    public void collectingHandlerSkipsANullResult() {
+        CollectingResponseHandler handler = new CollectingResponseHandler();
+
+        handler.setDispatchResult(result(1));
+        handler.setDispatchResult(null);
+        handler.setDispatchResult(result(2));
+
+        assertEquals(Arrays.asList(1L, 2L), handler.getMessageIds());
+    }
+
+    @Test
     public void collectingHandlerStartsEmpty() {
         assertEquals(Collections.emptyList(), new CollectingResponseHandler().getMessageIds());
     }

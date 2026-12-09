@@ -468,6 +468,17 @@ public class ChannelMessageMaintenanceTest {
     }
 
     @Test
+    public void removeContent_withCommit_contentOnly_keepsAttachments() {
+        channel.getStorageSettings().setRemoveContentOnCompletion(true);
+        when(dao.getConnectorMessageStatuses(CHANNEL_ID, MESSAGE_ID, true)).thenReturn(Map.of(0, Status.TRANSFORMED, 1, Status.SENT));
+
+        channel.removeContent(dao, null, MESSAGE_ID, true, true);
+
+        verify(dao).deleteMessageContent(CHANNEL_ID, MESSAGE_ID);
+        verify(dao, never()).deleteMessageAttachments(anyString(), anyLong());
+    }
+
+    @Test
     public void removeContent_withCommit_storedStatusNotCompleted_deletesNothingAndDoesNotCommit() {
         channel.getStorageSettings().setRemoveContentOnCompletion(true);
         when(dao.getConnectorMessageStatuses(CHANNEL_ID, MESSAGE_ID, false)).thenReturn(Map.of(0, Status.TRANSFORMED, 1, Status.QUEUED));
@@ -666,6 +677,24 @@ public class ChannelMessageMaintenanceTest {
         assertEquals(NEW_MESSAGE_ID, raw.getMessageId());
         assertEquals(CHANNEL_ID, raw.getChannelId());
         verify(dao).insertMessageContent(raw);
+    }
+
+    @Test
+    public void importMessage_insertsEveryContentTypeTheStorageSettingsKeep() throws Exception {
+        Message message = message(Status.SENT);
+        ConnectorMessage source = message.getConnectorMessages().get(0);
+        List<MessageContent> contents = new ArrayList<MessageContent>();
+        for (ContentType type : new ContentType[] { ContentType.PROCESSED_RAW, ContentType.TRANSFORMED, ContentType.SENT, ContentType.RESPONSE, ContentType.RESPONSE_TRANSFORMED, ContentType.PROCESSED_RESPONSE }) {
+            MessageContent content = content(type, 0);
+            source.setMessageContent(content);
+            contents.add(content);
+        }
+
+        channel.importMessage(message, dao);
+
+        for (MessageContent content : contents) {
+            verify(dao).insertMessageContent(content);
+        }
     }
 
     @Test

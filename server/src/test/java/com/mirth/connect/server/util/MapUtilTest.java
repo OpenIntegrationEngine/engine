@@ -14,6 +14,8 @@ import static org.junit.Assert.assertEquals;
 import java.io.File;
 import java.io.IOException;
 import java.net.Socket;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -93,6 +95,18 @@ public class MapUtilTest {
             assertEquals("string", entry.getChildElements().get(1).getNodeName());
             assertEquals(dbConn.toString(), entry.getChildElements().get(1).getTextContent());
         } finally {
+            // Windows can't delete the files of a database that is still open, so close the
+            // connection and shut the database down first. Derby reports a successful shutdown
+            // with SQLState 08006.
+            dbConn.close();
+            try {
+                DriverManager.getConnection("jdbc:derby:" + database + ";shutdown=true");
+            } catch (SQLException e) {
+                if (!"08006".equals(e.getSQLState())) {
+                    throw e;
+                }
+            }
+
             try {
                 FileUtils.deleteDirectory(new File(database));
             } catch (IOException e) {

@@ -204,6 +204,19 @@ public class PassthruDaoTest {
     }
 
     @Test
+    public void resetStatistics_appliesEveryResetInTheTransaction() {
+        seed(current, "ch-1", 1, Status.ERROR, 3L);
+        seed(current, "ch-1", 2, Status.ERROR, 4L);
+
+        dao.resetStatistics("ch-1", 1, new HashSet<Status>(Arrays.asList(Status.ERROR)));
+        dao.resetStatistics("ch-1", 2, new HashSet<Status>(Arrays.asList(Status.ERROR)));
+        dao.commit();
+
+        assertEquals(0L, count(current, "ch-1", 1, Status.ERROR));
+        assertEquals(0L, count(current, "ch-1", 2, Status.ERROR));
+    }
+
+    @Test
     public void removeChannel_dropsThatChannelFromCurrentAndTotalStatisticsIncludingSameTransactionCounts() {
         seed(current, "ch-1", 1, Status.SENT, 5L);
         seed(current, "ch-2", 1, Status.SENT, 2L);

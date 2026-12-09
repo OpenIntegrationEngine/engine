@@ -5,6 +5,7 @@ package com.mirth.connect.donkey.server.channel;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -45,6 +47,7 @@ import com.mirth.connect.donkey.model.channel.DeployedState;
 import com.mirth.connect.donkey.model.channel.SourceConnectorProperties;
 import com.mirth.connect.donkey.model.channel.SourceConnectorPropertiesInterface;
 import com.mirth.connect.donkey.model.event.DeployedStateEventType;
+import com.mirth.connect.donkey.model.message.RawMessage;
 import com.mirth.connect.donkey.server.ConnectorTaskException;
 import com.mirth.connect.donkey.server.Donkey;
 import com.mirth.connect.donkey.server.HaltException;
@@ -220,6 +223,18 @@ public class ChannelLifecycleTest {
     }
 
     @Test
+    public void startAfterStopLetsDispatchesReachTheProcessLockAgain() throws Exception {
+        channel.start(null);
+        channel.stop();
+        channel.start(null);
+        doThrow(new InterruptedException("halted")).when(processLock).acquire();
+
+        assertThrows(ChannelException.class, () -> channel.dispatchRawMessage(new RawMessage("x"), false));
+
+        verify(processLock).acquire();
+    }
+
+    @Test
     public void startOnInterruptedThreadFailsWithInterruptedCauseAndTouchesNoConnector() throws Exception {
         Thread.currentThread().interrupt();
 
@@ -291,6 +306,51 @@ public class ChannelLifecycleTest {
         dispatcher.join(10000);
         assertFalse(dispatcher.isAlive());
         assertEquals(List.of("dispatch finished", "process lock acquired"), order);
+    }
+
+    @Test
+    public void stopRefusesBatchDispatchesOnceTheDispatchThreadsAreDone() throws Exception {
+        channel.start(null);
+        AtomicReference<ChannelException> refused = new AtomicReference<ChannelException>();
+        doAnswer(invocation -> {
+            refused.set(assertThrows(ChannelException.class, () -> channel.dispatchRawMessage(new RawMessage("x"), true)));
+            return null;
+        }).when(destination1).stop();
+
+        channel.stop();
+
+        assertNotNull(refused.get());
+        verify(processLock, never()).acquire();
+    }
+
+    @Test
+    public void stopWaitsForTheSourceQueueThreadsToFinish() throws Exception {
+        runSourceQueueThreadsBlockedInPoll(2);
+        doAnswer(invocation -> {
+            releaseSourceQueuePoll.await();
+            // Slow return after release, so a stop that doesn't wait returns while the threads still run.
+            Thread.sleep(200);
+            return null;
+        }).when(sourceQueue).poll(anyLong(), any(TimeUnit.class));
+        channel.start(null);
+        assertEquals(2, sourceQueueThreadCount());
+        doAnswer(invocation -> {
+            releaseSourceQueuePoll.countDown();
+            return null;
+        }).when(source).stop();
+
+        channel.stop();
+
+        assertEquals(0, sourceQueueThreadCount());
+    }
+
+    @Test
+    public void stopShutsDownTheChannelExecutor() throws Exception {
+        channel.start(null);
+
+        channel.stop();
+
+        assertThrows(RejectedExecutionException.class, () -> channel.processUnfinishedMessages());
     }
 
     @Test
@@ -369,6 +429,18 @@ public class ChannelLifecycleTest {
 
         assertTrue(finished.get());
         assertTrue(interrupted.get());
+        assertEquals(DeployedState.STOPPED, channel.getCurrentState());
+    }
+
+    @Test
+    public void haltWaitsOnTheProcessLockOnceTheDispatchThreadsAreGone() throws Exception {
+        channel.start(null);
+
+        channel.halt();
+
+        InOrder inOrder = inOrder(processLock);
+        inOrder.verify(processLock).acquireAll();
+        inOrder.verify(processLock).releaseAll();
         assertEquals(DeployedState.STOPPED, channel.getCurrentState());
     }
 

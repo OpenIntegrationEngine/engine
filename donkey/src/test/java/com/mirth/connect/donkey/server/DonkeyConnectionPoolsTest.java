@@ -3,6 +3,8 @@
 
 package com.mirth.connect.donkey.server;
 
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.instanceOf;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -227,32 +229,34 @@ public class DonkeyConnectionPoolsTest {
 
         RuntimeException e = assertThrows(RuntimeException.class, () -> new DonkeyConnectionPools().init(properties));
 
-        assertTrue(e.getCause() instanceof ClassNotFoundException);
+        assertThat(e.getCause(), instanceOf(ClassNotFoundException.class));
     }
 
     @Test
     public void createConnectionPool_configuresTheHikariDataSourceAndSetsTheTestQueryWhenNotJdbc4() throws Exception {
         ConnectionPool pool = new DonkeyConnectionPools().createConnectionPool("db", TEST_DRIVER, "jdbc:test://host/db", "someuser", "somepass", false, "select 1", 9, true);
 
-        assertTrue(pool instanceof HikariConnectionPool);
-        assertTrue(pool.getDataSource() instanceof HikariDataSource);
-        HikariDataSource dataSource = (HikariDataSource) pool.getDataSource();
-        assertEquals(TEST_DRIVER, dataSource.getDriverClassName());
-        assertEquals("jdbc:test://host/db", dataSource.getJdbcUrl());
-        assertEquals("someuser", dataSource.getUsername());
-        assertEquals("somepass", dataSource.getPassword());
-        assertEquals(9, dataSource.getMaximumPoolSize());
-        assertTrue(dataSource.isReadOnly());
-        assertEquals("select 1", dataSource.getConnectionTestQuery());
+        assertThat(pool, instanceOf(HikariConnectionPool.class));
+        assertThat(pool.getDataSource(), instanceOf(HikariDataSource.class));
+        try (HikariDataSource dataSource = (HikariDataSource) pool.getDataSource()) {
+            assertEquals(TEST_DRIVER, dataSource.getDriverClassName());
+            assertEquals("jdbc:test://host/db", dataSource.getJdbcUrl());
+            assertEquals("someuser", dataSource.getUsername());
+            assertEquals("somepass", dataSource.getPassword());
+            assertEquals(9, dataSource.getMaximumPoolSize());
+            assertTrue(dataSource.isReadOnly());
+            assertEquals("select 1", dataSource.getConnectionTestQuery());
+        }
     }
 
     @Test
     public void createConnectionPool_leavesTheTestQueryUnsetWhenJdbc4AndMarksTheWritePoolReadWrite() throws Exception {
         ConnectionPool pool = new DonkeyConnectionPools().createConnectionPool("db", TEST_DRIVER, "jdbc:test://host/db", "someuser", "somepass", true, "select 1", 3, false);
 
-        HikariDataSource dataSource = (HikariDataSource) pool.getDataSource();
-        assertEquals(3, dataSource.getMaximumPoolSize());
-        assertFalse(dataSource.isReadOnly());
-        assertNull(dataSource.getConnectionTestQuery());
+        try (HikariDataSource dataSource = (HikariDataSource) pool.getDataSource()) {
+            assertEquals(3, dataSource.getMaximumPoolSize());
+            assertFalse(dataSource.isReadOnly());
+            assertNull(dataSource.getConnectionTestQuery());
+        }
     }
 }

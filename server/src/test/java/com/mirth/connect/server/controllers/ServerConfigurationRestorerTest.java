@@ -38,7 +38,6 @@ import java.util.Properties;
 import java.util.Set;
 
 import org.apache.commons.io.IOUtils;
-import org.eclipse.jetty.util.MultiException;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.mockito.ArgumentMatcher;
@@ -65,6 +64,7 @@ import com.mirth.connect.model.codetemplates.CodeTemplateLibrary;
 import com.mirth.connect.model.converters.ObjectXMLSerializer;
 import com.mirth.connect.plugins.MergePropertiesInterface;
 import com.mirth.connect.plugins.ServicePlugin;
+import com.mirth.connect.server.controllers.ServerConfigurationRestorer.MultiException;
 import com.mirth.connect.util.ConfigurationProperty;
 
 public class ServerConfigurationRestorerTest {

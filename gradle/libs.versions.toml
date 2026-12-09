@@ -23,11 +23,11 @@ hk2 = "2.4.0-b31"
 httpclient = "4.5.13"
 itext = "2.1.7"
 jackson = "2.18.11"
-jasper = "8.5.70"
+jasper = "9.0.124"
 jaxb-ri = "2.4.0-b180725.0644"
 jaxws-ri = "2.3.0.2"
 jersey = "2.22.1"
-jetty = "9.4.57.v20241219"
+jetty = "12.1.16"
 jna = "4.5.2"
 log4j = "2.26.1"
 miglayout = "4.2"
@@ -110,7 +110,7 @@ commons-text = { module = "org.apache.commons:commons-text", version = "1.15.0" 
 commons-vfs2 = { module = "org.apache.commons:commons-vfs2", version = "2.10.0" }
 derby = { module = "org.apache.derby:derby", version.ref = "derby" }
 derbytools = { module = "org.apache.derby:derbytools", version.ref = "derby" }
-ecj = { module = "org.eclipse.jdt:ecj", version = "3.19.0" }
+ecj = { module = "org.eclipse.jdt:ecj", version = "3.33.0" }
 error-prone-annotations = { module = "com.google.errorprone:error_prone_annotations", version = "2.3.4" }
 failureaccess = { module = "com.google.guava:failureaccess", version = "1.0.1" }
 fastinfoset = { module = "com.sun.xml.fastinfoset:FastInfoset", version = "1.2.13" }
@@ -148,8 +148,8 @@ jackson-dataformat-yaml = { module = "com.fasterxml.jackson.dataformat:jackson-d
 jackson-datatype-jsr310 = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "jackson" }
 jakarta-activation = { module = "com.sun.activation:jakarta.activation", version = "1.2.1" }
 jakarta-mail = { module = "com.sun.mail:jakarta.mail", version = "1.6.8" }
-jasper-apache-el = { module = "org.mortbay.jasper:apache-el", version.ref = "jasper" }
-jasper-apache-jsp = { module = "org.mortbay.jasper:apache-jsp", version.ref = "jasper" }
+jasper-apache-el = { module = "org.mortbay.jasper:mortbay-apache-el", version.ref = "jasper" }
+jasper-apache-jsp = { module = "org.mortbay.jasper:mortbay-apache-jsp", version.ref = "jasper" }
 java-semver = { module = "com.github.zafarkhaja:java-semver", version = "0.10.2" }
 javaparser-core = { module = "com.github.javaparser:javaparser-core", version = "3.28.2" }
 javassist = { module = "org.javassist:javassist", version = "3.26.0-GA" }
@@ -158,7 +158,6 @@ javax-annotation-api = { module = "javax.annotation:javax.annotation-api", versi
 javax-json = { module = "org.glassfish:javax.json", version = "1.0.4" }
 javax-json-api = { module = "javax.json:javax.json-api", version = "1.0" }
 javax-persistence-api = { module = "javax.persistence:persistence-api", version = "1.0" }
-javax-servlet-api = { module = "javax.servlet:javax.servlet-api", version = "3.1.0" }
 javax-validation-api = { module = "javax.validation:validation-api", version = "1.1.0.Final" }
 javax-ws-rs-api = { module = "javax.ws.rs:javax.ws.rs-api", version = "2.0.1" }
 javax-xml-soap-api = { module = "javax.xml.soap:javax.xml.soap-api", version = "1.4.0" }
@@ -172,8 +171,6 @@ jcifs-ng = { module = "eu.agno3.jcifs:jcifs-ng", version = "2.1.10" }
 jdom2 = { module = "org.jdom:jdom2", version = "2.0.6.1" }
 jersey-client = { module = "org.glassfish.jersey.core:jersey-client", version.ref = "jersey" }
 jersey-common = { module = "org.glassfish.jersey.core:jersey-common", version.ref = "jersey" }
-jersey-container-jetty-http = { module = "org.glassfish.jersey.containers:jersey-container-jetty-http", version.ref = "jersey" }
-jersey-container-jetty-servlet = { module = "org.glassfish.jersey.containers:jersey-container-jetty-servlet", version.ref = "jersey" }
 jersey-container-servlet = { module = "org.glassfish.jersey.containers:jersey-container-servlet", version.ref = "jersey" }
 jersey-container-servlet-core = { module = "org.glassfish.jersey.containers:jersey-container-servlet-core", version.ref = "jersey" }
 jersey-guava = { module = "org.glassfish.jersey.bundles.repackaged:jersey-guava", version.ref = "jersey" }
@@ -182,8 +179,14 @@ jersey-media-multipart = { module = "org.glassfish.jersey.media:jersey-media-mul
 jersey-proxy-client = { module = "org.glassfish.jersey.ext:jersey-proxy-client", version.ref = "jersey" }
 jersey-server = { module = "org.glassfish.jersey.core:jersey-server", version.ref = "jersey" }
 jetty-annotations = { module = "org.eclipse.jetty:jetty-annotations", version.ref = "jetty" }
-jetty-apache-jsp = { module = "org.eclipse.jetty:apache-jsp", version.ref = "jetty" }
-jetty-continuation = { module = "org.eclipse.jetty:jetty-continuation", version.ref = "jetty" }
+jetty-ee-webapp = { module = "org.eclipse.jetty.ee:jetty-ee-webapp", version.ref = "jetty" }
+jetty-ee8-annotations = { module = "org.eclipse.jetty.ee8:jetty-ee8-annotations", version.ref = "jetty" }
+jetty-ee8-apache-jsp = { module = "org.eclipse.jetty.ee8:jetty-ee8-apache-jsp", version.ref = "jetty" }
+jetty-ee8-nested = { module = "org.eclipse.jetty.ee8:jetty-ee8-nested", version.ref = "jetty" }
+jetty-ee8-plus = { module = "org.eclipse.jetty.ee8:jetty-ee8-plus", version.ref = "jetty" }
+jetty-ee8-security = { module = "org.eclipse.jetty.ee8:jetty-ee8-security", version.ref = "jetty" }
+jetty-ee8-servlet = { module = "org.eclipse.jetty.ee8:jetty-ee8-servlet", version.ref = "jetty" }
+jetty-ee8-webapp = { module = "org.eclipse.jetty.ee8:jetty-ee8-webapp", version.ref = "jetty" }
 jetty-http = { module = "org.eclipse.jetty:jetty-http", version.ref = "jetty" }
 jetty-io = { module = "org.eclipse.jetty:jetty-io", version.ref = "jetty" }
 jetty-jndi = { module = "org.eclipse.jetty:jetty-jndi", version.ref = "jetty" }
@@ -192,10 +195,10 @@ jetty-rewrite = { module = "org.eclipse.jetty:jetty-rewrite", version.ref = "jet
 jetty-schemas = { module = "org.eclipse.jetty.toolchain:jetty-schemas", version = "3.1.2" }
 jetty-security = { module = "org.eclipse.jetty:jetty-security", version.ref = "jetty" }
 jetty-server = { module = "org.eclipse.jetty:jetty-server", version.ref = "jetty" }
-jetty-servlet = { module = "org.eclipse.jetty:jetty-servlet", version.ref = "jetty" }
+jetty-servlet-api = { module = "org.eclipse.jetty.toolchain:jetty-servlet-api", version = "4.0.9" }
+jetty-session = { module = "org.eclipse.jetty:jetty-session", version.ref = "jetty" }
 jetty-util = { module = "org.eclipse.jetty:jetty-util", version.ref = "jetty" }
 jetty-util-ajax = { module = "org.eclipse.jetty:jetty-util-ajax", version.ref = "jetty" }
-jetty-webapp = { module = "org.eclipse.jetty:jetty-webapp", version.ref = "jetty" }
 jetty-xml = { module = "org.eclipse.jetty:jetty-xml", version.ref = "jetty" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
@@ -569,7 +572,6 @@ server-main = [
     "javax-json",
     "javax-json-api",
     "javax-persistence-api",
-    "javax-servlet-api",
     "javax-validation-api",
     "javax-ws-rs-api",
     "javax-xml-soap-api",
@@ -582,8 +584,6 @@ server-main = [
     "jdom2",
     "jersey-client",
     "jersey-common",
-    "jersey-container-jetty-http",
-    "jersey-container-jetty-servlet",
     "jersey-container-servlet",
     "jersey-container-servlet-core",
     "jersey-guava",
@@ -592,8 +592,14 @@ server-main = [
     "jersey-proxy-client",
     "jersey-server",
     "jetty-annotations",
-    "jetty-apache-jsp",
-    "jetty-continuation",
+    "jetty-ee-webapp",
+    "jetty-ee8-annotations",
+    "jetty-ee8-apache-jsp",
+    "jetty-ee8-nested",
+    "jetty-ee8-plus",
+    "jetty-ee8-security",
+    "jetty-ee8-servlet",
+    "jetty-ee8-webapp",
     "jetty-http",
     "jetty-io",
     "jetty-jndi",
@@ -602,10 +608,10 @@ server-main = [
     "jetty-schemas",
     "jetty-security",
     "jetty-server",
-    "jetty-servlet",
+    "jetty-servlet-api",
+    "jetty-session",
     "jetty-util",
     "jetty-util-ajax",
-    "jetty-webapp",
     "jetty-xml",
     "jna",
     "jna-platform",

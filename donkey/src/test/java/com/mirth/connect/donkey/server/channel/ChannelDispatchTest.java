@@ -27,6 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -199,6 +200,20 @@ public class ChannelDispatchTest {
 
         assertEquals(NEW_MESSAGE_ID, result.getMessageId());
         verify(sourceQueue).add(any(ConnectorMessage.class));
+    }
+
+    @Test
+    public void rejectsABatchMessageOnceTheChannelIsShuttingDown() throws Exception {
+        channel.updateCurrentState(DeployedState.STOPPING);
+        Field shuttingDown = Channel.class.getDeclaredField("shuttingDown");
+        shuttingDown.setAccessible(true);
+        shuttingDown.setBoolean(channel, true);
+
+        assertThrows(ChannelException.class, () -> channel.dispatchRawMessage(new RawMessage("x"), true));
+
+        verify(processLock, never()).acquire();
+        verify(dao, never()).insertMessage(any(Message.class));
+        verify(sourceQueue, never()).add(any(ConnectorMessage.class));
     }
 
     @Test
@@ -595,6 +610,38 @@ public class ChannelDispatchTest {
         verify(processLock).acquire();
         verify(dao, never()).insertMessage(any(Message.class));
         verify(processLock, times(1)).release();
+    }
+
+    @Test
+    public void interruptWhileWaitingForTheLockIsRejectedAsStoppedAndNeverReleasesTheLock() throws Exception {
+        doThrow(new InterruptedException("halted")).when(processLock).acquire();
+
+        ChannelException e = assertThrows(ChannelException.class, () -> channel.dispatchRawMessage(new RawMessage("x"), false));
+
+        assertTrue(e.isStopped());
+        verify(processLock, never()).release();
+        verify(dao, never()).insertMessage(any(Message.class));
+    }
+
+    @Test
+    public void failureCausedByAnInterruptIsRejectedAsStopped() throws Exception {
+        InterruptedException interruption = new InterruptedException("halted");
+        doThrow(new Error(interruption)).when(dao).insertMessage(any(Message.class));
+
+        ChannelException e = assertThrows(ChannelException.class, () -> channel.dispatchRawMessage(new RawMessage("x"), false));
+
+        assertTrue(e.isStopped());
+        assertSame(interruption, e.getCause());
+    }
+
+    @Test
+    public void failureCausedByAChannelExceptionRethrowsThatChannelException() throws Exception {
+        ChannelException original = new ChannelException(true);
+        doThrow(new Error(original)).when(dao).insertMessage(any(Message.class));
+
+        ChannelException e = assertThrows(ChannelException.class, () -> channel.dispatchRawMessage(new RawMessage("x"), false));
+
+        assertSame(original, e);
     }
 
     @Test

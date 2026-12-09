@@ -119,6 +119,7 @@ public class TriggerFactoryTest {
         assertTrue(calendar.isTimeIncluded(at(2024, 1, 3, 0, 0)));
         assertTrue(calendar.isTimeIncluded(at(2024, 1, 3, 12, 0)));
         assertTrue(calendar.isTimeIncluded(at(2024, 1, 3, 23, 0)));
+        assertTrue(calendar.isTimeIncluded(at(2024, 1, 3, 23, 59)));
     }
 
     @Test

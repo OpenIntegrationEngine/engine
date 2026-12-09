@@ -254,6 +254,16 @@ public class SourceConnectorFinishDispatchTest {
     }
 
     @Test
+    public void markAsProcessedAlone_opensTheDao() {
+        settings.setStoreMergedResponseMap(false);
+
+        connector.finishDispatch(result(processed, null, true, false));
+
+        verify(dao).markAsProcessed("ch", MESSAGE_ID);
+        verify(dao).commit(true);
+    }
+
+    @Test
     public void destinationQueuesWithoutMarkAsProcessed_doesNotRemoveContent() {
         when(channel.isUsingDestinationQueues()).thenReturn(true);
 
@@ -296,6 +306,17 @@ public class SourceConnectorFinishDispatchTest {
         verify(dao).close();
         verify(channel).releaseProcessLock();
         assertFalse(dr.isLockAcquired());
+    }
+
+    @Test
+    public void commitFailure_withoutTheLock_doesNotReleaseIt() {
+        doThrow(new RuntimeException()).when(dao).commit(anyBoolean());
+        DispatchResult dr = result(processed, null, false, false);
+        dr.setAttemptedResponse(true);
+
+        assertThrows(RuntimeException.class, () -> connector.finishDispatch(dr));
+
+        verify(channel, never()).releaseProcessLock();
     }
 
     @Test

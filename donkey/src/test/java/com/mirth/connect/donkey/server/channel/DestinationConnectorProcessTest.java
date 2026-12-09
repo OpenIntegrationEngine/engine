@@ -38,6 +38,8 @@ import org.mockito.InOrder;
 import com.mirth.connect.donkey.model.DonkeyException;
 import com.mirth.connect.donkey.model.channel.ConnectorProperties;
 import com.mirth.connect.donkey.model.channel.DestinationConnectorProperties;
+import com.mirth.connect.donkey.model.channel.MetaDataColumn;
+import com.mirth.connect.donkey.model.channel.MetaDataColumnType;
 import com.mirth.connect.donkey.model.event.ErrorEventType;
 import com.mirth.connect.donkey.model.event.Event;
 import com.mirth.connect.donkey.model.message.ConnectorMessage;
@@ -599,6 +601,86 @@ public class DestinationConnectorProcessTest {
         assertEquals("remote rejected the message", message.getProcessingError());
         verify(dao).updateErrors(message);
         assertEquals(Status.ERROR, message.getStatus());
+    }
+
+    @Test
+    public void processPendingConnectorMessageStoresCustomMetaData() throws Exception {
+        MetaDataColumn column = new MetaDataColumn("ORDER_ID", MetaDataColumnType.STRING, "orderId");
+        when(channel.getMetaDataColumns()).thenReturn(Collections.singletonList(column));
+        Response stored = new Response(Status.SENT, "ack", "ok");
+        message.setStatus(Status.PENDING);
+        message.getChannelMap().put("orderId", "1234");
+        message.setResponse(new MessageContent(CHANNEL_ID, MESSAGE_ID, META_DATA_ID, ContentType.RESPONSE, "<stored/>", "RAW", false));
+        when(serializer.deserialize("<stored/>", Response.class)).thenReturn(stored);
+
+        connector.processPendingConnectorMessage(dao, message);
+
+        assertEquals("1234", message.getMetaDataMap().get("ORDER_ID"));
+        verify(dao).insertMetaData(message, Collections.singletonList(column));
+    }
+
+    @Test
+    public void processPendingConnectorMessageUpdatesCustomMetaDataWhenMessageAlreadyHadSome() throws Exception {
+        MetaDataColumn column = new MetaDataColumn("ORDER_ID", MetaDataColumnType.STRING, "orderId");
+        when(channel.getMetaDataColumns()).thenReturn(Collections.singletonList(column));
+        Response stored = new Response(Status.SENT, "ack", "ok");
+        message.setStatus(Status.PENDING);
+        message.getMetaDataMap().put("ORDER_ID", "old");
+        message.getChannelMap().put("orderId", "1234");
+        message.setResponse(new MessageContent(CHANNEL_ID, MESSAGE_ID, META_DATA_ID, ContentType.RESPONSE, "<stored/>", "RAW", false));
+        when(serializer.deserialize("<stored/>", Response.class)).thenReturn(stored);
+
+        connector.processPendingConnectorMessage(dao, message);
+
+        assertEquals("1234", message.getMetaDataMap().get("ORDER_ID"));
+        verify(dao).storeMetaData(message, Collections.singletonList(column));
+        verify(dao, never()).insertMetaData(any(), any());
+    }
+
+    @Test
+    public void processPendingConnectorMessageDoesNotStoreCustomMetaDataWhenStoreCustomMetaDataIsOff() throws Exception {
+        storageSettings.setStoreCustomMetaData(false);
+        MetaDataColumn column = new MetaDataColumn("ORDER_ID", MetaDataColumnType.STRING, "orderId");
+        when(channel.getMetaDataColumns()).thenReturn(Collections.singletonList(column));
+        Response stored = new Response(Status.SENT, "ack", "ok");
+        message.setStatus(Status.PENDING);
+        message.getChannelMap().put("orderId", "1234");
+        message.setResponse(new MessageContent(CHANNEL_ID, MESSAGE_ID, META_DATA_ID, ContentType.RESPONSE, "<stored/>", "RAW", false));
+        when(serializer.deserialize("<stored/>", Response.class)).thenReturn(stored);
+
+        connector.processPendingConnectorMessage(dao, message);
+
+        verify(dao, never()).insertMetaData(any(), any());
+        verify(dao, never()).storeMetaData(any(), any());
+    }
+
+    @Test
+    public void processPendingConnectorMessageDoesNotStoreEmptyCustomMetaData() throws Exception {
+        MetaDataColumn column = new MetaDataColumn("ORDER_ID", MetaDataColumnType.STRING, "orderId");
+        when(channel.getMetaDataColumns()).thenReturn(Collections.singletonList(column));
+        Response stored = new Response(Status.SENT, "ack", "ok");
+        message.setStatus(Status.PENDING);
+        message.setResponse(new MessageContent(CHANNEL_ID, MESSAGE_ID, META_DATA_ID, ContentType.RESPONSE, "<stored/>", "RAW", false));
+        when(serializer.deserialize("<stored/>", Response.class)).thenReturn(stored);
+
+        connector.processPendingConnectorMessage(dao, message);
+
+        assertTrue(message.getMetaDataMap().isEmpty());
+        verify(dao, never()).insertMetaData(any(), any());
+        verify(dao, never()).storeMetaData(any(), any());
+    }
+
+    @Test
+    public void processPendingConnectorMessageSkipsMapsWhenStoreMapsIsOff() throws Exception {
+        storageSettings.setStoreMaps(false);
+        Response stored = new Response(Status.SENT, "ack", "ok");
+        message.setStatus(Status.PENDING);
+        message.setResponse(new MessageContent(CHANNEL_ID, MESSAGE_ID, META_DATA_ID, ContentType.RESPONSE, "<stored/>", "RAW", false));
+        when(serializer.deserialize("<stored/>", Response.class)).thenReturn(stored);
+
+        connector.processPendingConnectorMessage(dao, message);
+
+        verify(dao, never()).updateMaps(any());
     }
 
     @Test

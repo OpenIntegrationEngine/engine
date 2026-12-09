@@ -177,6 +177,16 @@ public class SourceConnectorLifecycleTest {
     }
 
     @Test
+    public void stop_withoutBatchFactory_onlyRunsOnStop() throws Exception {
+        connector.setCurrentState(DeployedState.STARTED);
+
+        connector.stop();
+
+        assertEquals(List.of("onStop"), connector.calls);
+        assertEquals(DeployedState.STOPPED, connector.getCurrentState());
+    }
+
+    @Test
     public void stop_whenOnStopThrowsRuntime_wrapsInConnectorTaskExceptionAndStillStops() throws Exception {
         RuntimeException failure = new RuntimeException("boom");
         connector.onStopFailure = failure;

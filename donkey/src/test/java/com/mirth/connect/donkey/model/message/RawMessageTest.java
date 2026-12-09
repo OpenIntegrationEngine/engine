@@ -49,10 +49,27 @@ public class RawMessageTest {
 
     @Test
     public void nullSourceMapLeavesAnEmptySourceMap() {
-        RawMessage message = new RawMessage("data", null, null);
+        for (RawMessage message : new RawMessage[] { new RawMessage("data", null, null), new RawMessage(new byte[] { 1 }, null, null) }) {
+            assertNotNull(message.getSourceMap());
+            assertTrue(message.getSourceMap().isEmpty());
+        }
+    }
 
-        assertNotNull(message.getSourceMap());
-        assertTrue(message.getSourceMap().isEmpty());
+    @Test
+    public void constructorsKeepTheDataDestinationsAndAttachments() {
+        byte[] bytes = new byte[] { 1 };
+        List<Integer> destinations = Arrays.asList(1);
+        List<Attachment> attachments = new ArrayList<Attachment>();
+
+        RawMessage text = new RawMessage("data", destinations, null, attachments);
+        assertEquals("data", text.getRawData());
+        assertSame(destinations, text.getDestinationMetaDataIds());
+        assertSame(attachments, text.getAttachments());
+
+        RawMessage binary = new RawMessage(bytes, destinations, null, attachments);
+        assertSame(bytes, binary.getRawBytes());
+        assertSame(destinations, binary.getDestinationMetaDataIds());
+        assertSame(attachments, binary.getAttachments());
     }
 
     @Test

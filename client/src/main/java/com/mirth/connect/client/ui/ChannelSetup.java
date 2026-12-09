@@ -1845,7 +1845,7 @@ public class ChannelSetup extends JPanel {
         nameLabel = new JLabel("Name:");
 
         nameField = new MirthTextField();
-        nameField.setDocument(new MirthFieldConstraints(40, false, true, true));
+        nameField.setDocument(new MirthFieldConstraints(Channel.MAX_NAME_LENGTH, false, true, true));
         nameField.addKeyListener(new KeyAdapter() {
             @Override
             public void keyReleased(KeyEvent evt) {

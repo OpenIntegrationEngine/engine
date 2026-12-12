@@ -8,6 +8,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -287,6 +288,7 @@ public class BufferedDaoTest {
         order.verify(delegate).rollback();
         order.verify(delegate).close();
         verify(delegate, never()).commit();
+        verify(delegate, never()).commit(anyBoolean());
     }
 
     @Test
@@ -378,6 +380,7 @@ public class BufferedDaoTest {
 
         verify(delegate, times(3)).setDecryptData(false);
         verify(delegate, times(3)).setStatisticsUpdater(other);
+        verify(delegate, never()).setDecryptData(true);
         verify(delegate, never()).setStatisticsUpdater(updater);
     }
 

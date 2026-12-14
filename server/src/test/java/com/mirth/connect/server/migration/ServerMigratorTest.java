@@ -38,7 +38,10 @@ public class ServerMigratorTest {
 
     private Connection connection;
 
-    /** Holds the database file. */
+    @Rule
+    public TemporaryFolder appData = new TemporaryFolder();
+
+    /** Holds the database file; kept apart from appData, which the Derby refusal tests inspect. */
     @Rule
     public TemporaryFolder databaseDir = new TemporaryFolder();
 
@@ -79,6 +82,33 @@ public class ServerMigratorTest {
 
         assertTrue(e.getMessage(), e.getMessage().contains("\"" + UNRECOGNIZED_VERSION + "\""));
         assertEquals(UNRECOGNIZED_VERSION, getOnlySchemaVersion());
+    }
+
+    @Test
+    public void testDerbyDatabaseTypeIsRefused() throws Exception {
+        MigrationException e = assertThrows(MigrationException.class, () -> ServerMigrator.checkSupportedDatabase("derby"));
+
+        assertTrue(e.getMessage(), e.getMessage().contains("Backup Config"));
+        ServerMigrator.checkSupportedDatabase("h2");
+        ServerMigrator.checkSupportedDatabase("postgres");
+    }
+
+    /** The Docker upgrade case: a new image's H2 configuration next to a volume holding Derby data. */
+    @Test
+    public void testDerbyDatabaseInAppDataIsRefused() throws Exception {
+        File derbyDatabase = appData.newFolder("mirthdb");
+        assertTrue(new File(derbyDatabase, "service.properties").createNewFile());
+
+        MigrationException e = assertThrows(MigrationException.class, () -> ServerMigrator.checkNoDerbyDatabase(appData.getRoot()));
+
+        assertTrue(e.getMessage(), e.getMessage().contains(derbyDatabase.getAbsolutePath()));
+    }
+
+    @Test
+    public void testAppDataWithOnlyH2IsAccepted() throws Exception {
+        assertTrue(appData.newFile("mirthdb.mv.db").isFile());
+
+        ServerMigrator.checkNoDerbyDatabase(appData.getRoot());
     }
 
     private ServerMigrator newMigrator() {

@@ -64,6 +64,7 @@ import com.mirth.connect.server.controllers.UserController;
 import com.mirth.connect.server.logging.JuliToLog4JService;
 import com.mirth.connect.server.logging.LogOutputStream;
 import com.mirth.connect.server.logging.MirthLog4jFilter;
+import com.mirth.connect.server.migration.ServerMigrator;
 import com.mirth.connect.server.util.NetworkUtil;
 import com.mirth.connect.server.util.ResourceUtil;
 import com.mirth.connect.server.util.SqlConfig;
@@ -212,6 +213,15 @@ public class Mirth extends Thread {
         Donkey.getInstance().setSerializer(ObjectXMLSerializer.getInstance());
 
         configurationController.initializeSecuritySettings();
+
+        try {
+            ServerMigrator.checkSupportedDatabase(mirthProperties.getString("database"));
+        } catch (MigrationException e) {
+            logger.error(e.getMessage());
+            running = false;
+            return;
+        }
+
         configurationController.initializeDatabaseSettings();
 
         // Refresh the in-memory config in case the configuration controller changed it

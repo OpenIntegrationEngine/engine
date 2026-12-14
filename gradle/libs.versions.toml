@@ -123,6 +123,7 @@ glassfish-ha-api = { module = "org.glassfish.ha:ha-api", version = "3.1.9" }
 glassfish-management-api = { module = "org.glassfish.external:management-api", version = "3.2.1-b001" }
 gmbal-api-only = { module = "org.glassfish.gmbal:gmbal-api-only", version = "3.1.0-b001" }
 guava = { module = "com.google.guava:guava", version = "32.0.1-jre" }
+h2 = { module = "com.h2database:h2", version = "2.4.240" }
 hamcrest = { module = "org.hamcrest:hamcrest", version = "2.2" }
 hapi-structures-v27 = { module = "ca.uhn.hapi:hapi-structures-v27", version.ref = "hapi" }
 hapi-structures-v28 = { module = "ca.uhn.hapi:hapi-structures-v28", version.ref = "hapi" }
@@ -660,6 +661,7 @@ server-main = [
 server-test = [
     "byte-buddy",
     "byte-buddy-agent",
+    "h2",
     "hamcrest",
     "junit",
     "mockito-core",

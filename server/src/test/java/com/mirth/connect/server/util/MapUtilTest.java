@@ -12,15 +12,15 @@ package com.mirth.connect.server.util;
 import static org.junit.Assert.assertEquals;
 
 import java.io.File;
-import java.io.IOException;
 import java.net.Socket;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import org.apache.commons.io.FileUtils;
 import org.junit.BeforeClass;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import com.mirth.connect.client.core.Version;
 import com.mirth.connect.donkey.model.message.ContentType;
@@ -32,6 +32,9 @@ import com.mirth.connect.server.userutil.DatabaseConnection;
 import com.mirth.connect.server.userutil.DatabaseConnectionFactory;
 
 public class MapUtilTest {
+
+    @Rule
+    public TemporaryFolder databaseDir = new TemporaryFolder();
 
     @BeforeClass
     public static void setup() {
@@ -79,8 +82,10 @@ public class MapUtilTest {
     public void testNonSerializableValue2() throws Exception {
         Map<String, Object> map = new HashMap<String, Object>();
 
-        String database = "MapUtilTestDB";
-        DatabaseConnection dbConn = new DatabaseConnectionFactory(null).createDatabaseConnection("org.apache.derby.jdbc.EmbeddedDriver", "jdbc:derby:" + database + ";create=true");
+        // The shipped database.url form and blank credentials, in a temporary folder; closing the
+        // connection closes the file so the folder can be removed.
+        String url = "jdbc:h2:file:" + new File(databaseDir.getRoot(), "mirthdb").getAbsolutePath() + ";DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0;LOCK_TIMEOUT=60000";
+        DatabaseConnection dbConn = new DatabaseConnectionFactory(null).createDatabaseConnection("org.h2.Driver", url, "", "");
         try {
             map.put("dbConn", dbConn);
 
@@ -93,11 +98,7 @@ public class MapUtilTest {
             assertEquals("string", entry.getChildElements().get(1).getNodeName());
             assertEquals(dbConn.toString(), entry.getChildElements().get(1).getTextContent());
         } finally {
-            try {
-                FileUtils.deleteDirectory(new File(database));
-            } catch (IOException e) {
-                System.out.println("Unable to delete testing derby database MapUtilTestDB.");
-            }
+            dbConn.close();
         }
     }
 }

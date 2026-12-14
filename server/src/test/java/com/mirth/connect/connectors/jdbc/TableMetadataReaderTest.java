@@ -8,6 +8,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.io.File;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -26,21 +27,23 @@ import java.util.SortedSet;
 
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
+import org.junit.ClassRule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 /**
- * Exercises {@link TableMetadataReader} against a real embedded Derby database rather than mocks, so
- * that the statements it builds are actually parsed and executed by a database engine. Derby is
- * already a server dependency and is used by other tests here.
+ * Runs {@link TableMetadataReader} against an embedded H2 file database, so the statements it builds
+ * are parsed and executed by a real database engine.
  */
 public class TableMetadataReaderTest {
 
-    private static final String URL = "jdbc:derby:memory:tablemetadata";
+    @ClassRule
+    public static TemporaryFolder databaseDir = new TemporaryFolder();
 
-    /** Derby folds unquoted identifiers to upper case, and the default schema is APP. */
-    private static final String SCHEMA = "APP";
+    /** H2 folds unquoted identifiers to upper case, and the default schema is PUBLIC. */
+    private static final String SCHEMA = "PUBLIC";
 
-    /** What Derby, and the SQL standard, quote identifiers with. */
+    /** What H2, and the SQL standard, quote identifiers with. */
     private static final String DOUBLE_QUOTE = "\"";
 
     /** What MySQL quotes identifiers with unless ANSI_QUOTES is set. */
@@ -53,8 +56,9 @@ public class TableMetadataReaderTest {
 
     @BeforeClass
     public static void setUpClass() throws Exception {
-        Class.forName("org.apache.derby.jdbc.EmbeddedDriver");
-        connection = DriverManager.getConnection(URL + ";create=true");
+        // The shipped database.url form and blank credentials; closing the connection closes the file.
+        String url = "jdbc:h2:file:" + new File(databaseDir.getRoot(), "mirthdb").getAbsolutePath() + ";DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0;LOCK_TIMEOUT=60000";
+        connection = DriverManager.getConnection(url, "", "");
 
         execute("CREATE TABLE PLAIN_TABLE (ID INTEGER NOT NULL, NAME VARCHAR(20), AMOUNT DECIMAL(9,2))");
         execute("CREATE TABLE PLAIN_OTHER (ID INTEGER)");
@@ -68,11 +72,6 @@ public class TableMetadataReaderTest {
     public static void tearDownClass() throws Exception {
         if (connection != null) {
             connection.close();
-        }
-        try {
-            DriverManager.getConnection(URL + ";drop=true");
-        } catch (SQLException e) {
-            // Derby always reports dropping an in-memory database as an exception (SQLState 08006).
         }
     }
 
@@ -102,7 +101,7 @@ public class TableMetadataReaderTest {
     @Test
     public void buildsTheColumnQuery() {
         assertEquals("SELECT * FROM \"PLAIN_TABLE\" WHERE 1 = 0", TableMetadataReader.buildColumnQuery(DOUBLE_QUOTE, null, "PLAIN_TABLE"));
-        assertEquals("SELECT * FROM \"APP\".\"PLAIN_TABLE\" WHERE 1 = 0", TableMetadataReader.buildColumnQuery(DOUBLE_QUOTE, SCHEMA, "PLAIN_TABLE"));
+        assertEquals("SELECT * FROM \"PUBLIC\".\"PLAIN_TABLE\" WHERE 1 = 0", TableMetadataReader.buildColumnQuery(DOUBLE_QUOTE, SCHEMA, "PLAIN_TABLE"));
         assertEquals("SELECT * FROM \"My Table\" WHERE 1 = 0", TableMetadataReader.buildColumnQuery(DOUBLE_QUOTE, "", "My Table"));
     }
 
@@ -135,11 +134,12 @@ public class TableMetadataReaderTest {
         Column id = table.getColumns().get(0);
         assertEquals("ID", id.getName());
         assertEquals("INTEGER", id.getType());
-        assertEquals(10, id.getPrecision());
+        // H2 reports an INTEGER's precision in bits.
+        assertEquals(32, id.getPrecision());
 
         Column name = table.getColumns().get(1);
         assertEquals("NAME", name.getName());
-        assertEquals("VARCHAR", name.getType());
+        assertEquals("CHARACTER VARYING", name.getType());
         assertEquals(20, name.getPrecision());
 
         Column amount = table.getColumns().get(2);

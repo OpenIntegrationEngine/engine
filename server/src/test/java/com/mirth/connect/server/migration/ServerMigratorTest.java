@@ -9,6 +9,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.io.File;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -17,31 +18,38 @@ import java.sql.Statement;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import com.mirth.connect.client.core.Version;
 import com.mirth.connect.model.util.MigrationException;
 
 /**
- * Runs {@link ServerMigrator#migrate()} against an embedded Derby database that already has a
- * schema, so the version recorded in SCHEMA_INFO decides what happens.
+ * Runs {@link ServerMigrator#migrate()} against an embedded H2 file database set up the way the
+ * shipped mirth.properties sets it up. The database already has a schema, so the version recorded
+ * in SCHEMA_INFO decides what happens.
  */
 public class ServerMigratorTest {
-
-    private static final String URL = "jdbc:derby:memory:servermigrator";
 
     /** Looks like a version from a newer release, which is how an unknown version shows up. */
     private static final String UNRECOGNIZED_VERSION = "99.0.0";
 
     private Connection connection;
 
+    /** Holds the database file. */
+    @Rule
+    public TemporaryFolder databaseDir = new TemporaryFolder();
+
     @Before
     public void setUp() throws Exception {
-        Class.forName("org.apache.derby.jdbc.EmbeddedDriver");
-        connection = DriverManager.getConnection(URL + ";create=true");
+        // The shipped database.url form and blank credentials; closing the connection closes the file.
+        String url = "jdbc:h2:file:" + new File(databaseDir.getRoot(), "mirthdb").getAbsolutePath() + ";DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0;LOCK_TIMEOUT=60000";
+        connection = DriverManager.getConnection(url, "", "");
 
         // An existing CONFIGURATION table means the schema is installed and must be migrated.
-        execute("CREATE TABLE CONFIGURATION (CATEGORY VARCHAR(255) NOT NULL, NAME VARCHAR(255) NOT NULL, VALUE CLOB)");
+        // VALUE is a reserved word in H2, so the column is quoted as in h2-database.sql.
+        execute("CREATE TABLE CONFIGURATION (CATEGORY VARCHAR(255) NOT NULL, NAME VARCHAR(255) NOT NULL, \"VALUE\" CLOB)");
         execute("CREATE TABLE SCHEMA_INFO (VERSION VARCHAR(40))");
     }
 
@@ -49,11 +57,6 @@ public class ServerMigratorTest {
     public void tearDown() throws Exception {
         if (connection != null) {
             connection.close();
-        }
-        try {
-            DriverManager.getConnection(URL + ";drop=true");
-        } catch (SQLException e) {
-            // Derby always reports dropping an in-memory database as an exception (SQLState 08006).
         }
     }
 
@@ -80,7 +83,7 @@ public class ServerMigratorTest {
     private ServerMigrator newMigrator() {
         ServerMigrator migrator = new ServerMigrator();
         migrator.setConnection(connection);
-        migrator.setDatabaseType("derby");
+        migrator.setDatabaseType("h2");
         return migrator;
     }
 

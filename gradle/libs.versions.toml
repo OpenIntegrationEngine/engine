@@ -16,7 +16,6 @@ asm = "9.6"
 awssdk = "2.55.12"
 bouncycastle = "1.78.1"
 byte-buddy = "1.14.13"
-derby = "10.10.2.0"
 flying-saucer = "9.0.1"
 hapi = "2.3"
 hk2 = "2.4.0-b31"
@@ -108,8 +107,6 @@ commons-net = { module = "commons-net:commons-net", version = "3.9.0" }
 commons-pool2 = { module = "org.apache.commons:commons-pool2", version = "2.3" }
 commons-text = { module = "org.apache.commons:commons-text", version = "1.15.0" }
 commons-vfs2 = { module = "org.apache.commons:commons-vfs2", version = "2.10.0" }
-derby = { module = "org.apache.derby:derby", version.ref = "derby" }
-derbytools = { module = "org.apache.derby:derbytools", version.ref = "derby" }
 ecj = { module = "org.eclipse.jdt:ecj", version = "3.19.0" }
 error-prone-annotations = { module = "com.google.errorprone:error_prone_annotations", version = "2.3.4" }
 failureaccess = { module = "com.google.guava:failureaccess", version = "1.0.1" }
@@ -409,10 +406,10 @@ donkey-main = [
     "commons-math3",
     "commons-pool2",
     "commons-text",
-    "derby",
     "error-prone-annotations",
     "failureaccess",
     "guava",
+    "h2",
     "hikaricp",
     "j2objc-annotations",
     "javassist",
@@ -532,8 +529,6 @@ server-main = [
     "commons-pool2",
     "commons-text",
     "commons-vfs2",
-    "derby",
-    "derbytools",
     "ecj",
     "fastinfoset",
     "geronimo-j2ee-management-1-1-spec",
@@ -541,6 +536,7 @@ server-main = [
     "glassfish-ha-api",
     "glassfish-management-api",
     "gmbal-api-only",
+    "h2",
     "hapi-structures-v27",
     "hapi-structures-v28",
     "hapi-structures-v281",
@@ -661,7 +657,6 @@ server-main = [
 server-test = [
     "byte-buddy",
     "byte-buddy-agent",
-    "h2",
     "hamcrest",
     "junit",
     "mockito-core",

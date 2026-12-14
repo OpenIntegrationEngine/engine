@@ -24,6 +24,7 @@ import org.junit.rules.TemporaryFolder;
 
 import com.mirth.connect.client.core.Version;
 import com.mirth.connect.model.util.MigrationException;
+import com.mirth.connect.server.util.ShippedDatabaseUrl;
 
 /**
  * Runs {@link ServerMigrator#migrate()} against an embedded H2 file database set up the way the
@@ -44,7 +45,7 @@ public class ServerMigratorTest {
     @Before
     public void setUp() throws Exception {
         // The shipped database.url form and blank credentials; closing the connection closes the file.
-        String url = "jdbc:h2:file:" + new File(databaseDir.getRoot(), "mirthdb").getAbsolutePath() + ";DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0;LOCK_TIMEOUT=60000";
+        String url = ShippedDatabaseUrl.h2In(databaseDir.getRoot());
         connection = DriverManager.getConnection(url, "", "");
 
         // An existing CONFIGURATION table means the schema is installed and must be migrated.

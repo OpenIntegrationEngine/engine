@@ -47,11 +47,11 @@
 		
 		ORDER BY ID desc
 
-		<if test="offset != null">
-			OFFSET ${offset}
-		</if>
 		<if test="limit != null">
 			LIMIT ${limit}
+		</if>
+		<if test="offset != null">
+			OFFSET ${offset}
 		</if>
 	</select>
 	
@@ -63,11 +63,11 @@
 		
 		ORDER BY ID asc
 
-		<if test="offset != null">
-			OFFSET ${offset}
-		</if>
 		<if test="limit != null">
 			LIMIT ${limit}
+		</if>
+		<if test="offset != null">
+			OFFSET ${offset}
 		</if>
 	</select>
 	

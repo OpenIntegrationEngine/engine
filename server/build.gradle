@@ -911,26 +911,8 @@ test {
 }
 
 // ---------------------------------------------------------------------
-// Development helpers (dev-run, dev-launcher, create-derby-db)
+// Development helpers (dev-run, dev-launcher)
 // ---------------------------------------------------------------------
-
-tasks.register('createDerbyDb', JavaExec) {
-    description = 'Recreates the embedded Derby database (mirrors create-derby-db).'
-    mainClass = 'com.mirth.connect.server.tools.ScriptRunner'
-    workingDir = projectDir
-    // staged server-lib reproduces the historical lib layout
-    classpath = files('setup/server-lib/mirth-server.jar', sourceSets.main.output, 'setup/conf') +
-            fileTree('setup/server-lib') {
-                include 'log4j/log4j-api-*.jar'
-                include 'log4j/log4j-core-*.jar'
-                include 'database/derby-1*.jar'
-                include 'database/derbytools-*.jar'
-                include 'commons/commons-io-*.jar'
-            }
-    args 'dbconf/derby/derby-database.sql'
-    dependsOn serverJar, stageSetup
-    doFirst { delete 'mirthdb' }
-}
 
 // JDK module flags for running the server come from the same file the
 // production launcher uses, one source of truth.

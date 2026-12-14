@@ -11,7 +11,6 @@ package com.mirth.connect.server.util;
 
 import static org.junit.Assert.assertEquals;
 
-import java.io.File;
 import java.net.Socket;
 import java.util.HashMap;
 import java.util.Map;
@@ -84,7 +83,7 @@ public class MapUtilTest {
 
         // The shipped database.url form and blank credentials, in a temporary folder; closing the
         // connection closes the file so the folder can be removed.
-        String url = "jdbc:h2:file:" + new File(databaseDir.getRoot(), "mirthdb").getAbsolutePath() + ";DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0;LOCK_TIMEOUT=60000";
+        String url = ShippedDatabaseUrl.h2In(databaseDir.getRoot());
         DatabaseConnection dbConn = new DatabaseConnectionFactory(null).createDatabaseConnection("org.h2.Driver", url, "", "");
         try {
             map.put("dbConn", dbConn);

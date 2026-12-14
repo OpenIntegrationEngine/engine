@@ -127,7 +127,7 @@ ci/runtests.sh
 Run one configuration:
 
 ```sh
-ci/runtests.sh alpine-temurin21-derby
+ci/runtests.sh alpine-temurin21-h2
 ```
 
 To iterate against an already-running server, pass that server's admin password.

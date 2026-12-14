@@ -85,7 +85,7 @@ class DatabaseMetadataTest {
 
     private static Table getTable(String name) throws Exception {
         // Engines differ on identifier folding: Postgres lower-cases unquoted names while Oracle and
-        // Derby upper-case them, and the pattern is matched against whatever is stored.
+        // H2 upper-case them, and the pattern is matched against whatever is stored.
         SortedSet<Table> tables = getTables(Set.of(name.toUpperCase(), name.toLowerCase()));
 
         assertEquals(1, tables.size(), "expected exactly one " + name + " table, got " + tables);

@@ -420,7 +420,6 @@ donkey/donkey-test
 /server/classes
 /server/setup
 /server/bin
-/server/derby.log
 /server/dist
 /server/.settings
 /server/build
@@ -445,7 +444,7 @@ donkey/donkey-test
 
 # /server/dbconf/deltas/
 
-# /server/dbconf/derby/
+# /server/dbconf/h2/
 
 # /server/dbconf/mysql/
 

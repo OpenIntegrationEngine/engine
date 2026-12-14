@@ -24,7 +24,6 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.apache.commons.configuration2.PropertiesConfiguration;
 import org.apache.commons.dbutils.DbUtils;
-import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.w3c.dom.Document;
@@ -65,17 +64,7 @@ public class Migrate3_0_0 extends Migrator implements ConfigurationMigrator {
     }
 
     @Override
-    public void updateConfiguration(PropertiesConfiguration configuration) {
-        if (configuration.getProperty("database").equals("derby")) {
-            String url = (String) configuration.getProperty("database.url");
-
-            if (!StringUtils.contains(url, ";upgrade=")) {
-                url += ";upgrade=true";
-            }
-
-            configuration.setProperty("database.url", url);
-        }
-    }
+    public void updateConfiguration(PropertiesConfiguration configuration) {}
 
     private void migrateDataPrunerConfiguration() {
         PreparedStatement statement = null;

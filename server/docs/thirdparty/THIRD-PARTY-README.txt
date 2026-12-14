@@ -9,7 +9,6 @@ The following are distributed under the terms of the Apache License version 2.0
 
 	Amazon Ion Java (https://github.com/amzn/ion-java)
 	Apache Commons [incl. CLI]
-	Apache Derby 10.10.2.0
 	Apache Geronimo (only components needed for the JMS API)
 	Apache HttpComponents 4.x [incl. CLI]
 	Apache Log4j 2.26.1 [incl. CLI]
@@ -79,6 +78,10 @@ terms.
 The following are distributed under the terms of the MPL version 2.0
 (see MPL-2.0.txt). The source code is also available under the same license
 terms.
+
+	H2 Database Engine 2.4.240 (https://h2database.com/)
+	H2 is dual licensed and is also available under the EPL version 1.0 (see
+	EPL-1.0.txt).
 
 	Mozilla Rhino 1.7.13 [incl. CLI] (source code can be downloaded at:
 	https://github.com/mozilla/rhino/tree/Rhino1_7_13_Release)

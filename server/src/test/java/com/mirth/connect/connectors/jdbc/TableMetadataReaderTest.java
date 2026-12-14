@@ -8,7 +8,6 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import java.io.File;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -30,6 +29,8 @@ import org.junit.BeforeClass;
 import org.junit.ClassRule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+
+import com.mirth.connect.server.util.ShippedDatabaseUrl;
 
 /**
  * Runs {@link TableMetadataReader} against an embedded H2 file database, so the statements it builds
@@ -57,7 +58,7 @@ public class TableMetadataReaderTest {
     @BeforeClass
     public static void setUpClass() throws Exception {
         // The shipped database.url form and blank credentials; closing the connection closes the file.
-        String url = "jdbc:h2:file:" + new File(databaseDir.getRoot(), "mirthdb").getAbsolutePath() + ";DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0;LOCK_TIMEOUT=60000";
+        String url = ShippedDatabaseUrl.h2In(databaseDir.getRoot());
         connection = DriverManager.getConnection(url, "", "");
 
         execute("CREATE TABLE PLAIN_TABLE (ID INTEGER NOT NULL, NAME VARCHAR(20), AMOUNT DECIMAL(9,2))");

@@ -961,54 +961,58 @@ public class Channel implements Runnable {
             }
         }
 
-        if (currentState == DeployedState.STOPPED) {
-            DELETE_PERMIT.acquire();
+        try {
+            if (currentState == DeployedState.STOPPED) {
+                DELETE_PERMIT.acquire();
 
-            try {
-                DonkeyDao dao = getDaoFactory().getDao();
-                boolean commitSuccess = false;
                 try {
-                    logger.debug("Removing messages for channel " + name + " (" + channelId + ").");
-                    dao.deleteAllMessages(channelId);
+                    DonkeyDao dao = getDaoFactory().getDao();
+                    boolean commitSuccess = false;
+                    try {
+                        logger.debug("Removing messages for channel " + name + " (" + channelId + ").");
+                        dao.deleteAllMessages(channelId);
 
-                    if (clearStatistics) {
-                        logger.debug("Clearing statistics for channel " + name + " (" + channelId + ").");
+                        if (clearStatistics) {
+                            logger.debug("Clearing statistics for channel " + name + " (" + channelId + ").");
 
-                        Set<Status> statuses = Statistics.getTrackedStatuses();
-                        dao.resetStatistics(channelId, null, statuses);
+                            Set<Status> statuses = Statistics.getTrackedStatuses();
+                            dao.resetStatistics(channelId, null, statuses);
 
-                        for (Integer metaDataId : getMetaDataIds()) {
-                            dao.resetStatistics(channelId, metaDataId, statuses);
+                            for (Integer metaDataId : getMetaDataIds()) {
+                                dao.resetStatistics(channelId, metaDataId, statuses);
+                            }
                         }
+
+                        dao.commit();
+                        commitSuccess = true;
+                    } finally {
+                        if (dao != null) {
+                            if (!commitSuccess) {
+                                try {
+                                    dao.rollback();
+                                } catch (Exception e) {}
+                            }
+                            dao.close();   
+                        }  
+                        
                     }
-
-                    dao.commit();
-                    commitSuccess = true;
                 } finally {
-                    if (dao != null) {
-                        if (!commitSuccess) {
-                            try {
-                                dao.rollback();
-                            } catch (Exception e) {}
-                        }
-                        dao.close();   
-                    }  
-                    
+                    DELETE_PERMIT.release();
                 }
-            } finally {
-                DELETE_PERMIT.release();
+                // Invalidate the queue buffer to ensure stats are updated.
+                invalidateQueues();
             }
-            // Invalidate the queue buffer to ensure stats are updated.
-            invalidateQueues();
-        }
-
-        if (startChannelAfter) {
-            try {
-                logger.debug("Restarting channel " + name + " (" + channelId + ") after removing all messages");
-                // Only start the source connector if the channel wasn't paused or pausing before
-                start(startMetaDataIds);
-            } catch (StartException e) {
-                logger.error("Failed to start channel " + name + " (" + channelId + ") after removing all messages.", e);
+        } finally {
+            // Restart even when the delete or the commit threw, so a failed removal does not
+            // leave a channel stopped that the caller expected to keep running.
+            if (startChannelAfter) {
+                try {
+                    logger.debug("Restarting channel " + name + " (" + channelId + ") after removing all messages");
+                    // Only start the source connector if the channel wasn't paused or pausing before
+                    start(startMetaDataIds);
+                } catch (StartException e) {
+                    logger.error("Failed to start channel " + name + " (" + channelId + ") after removing all messages.", e);
+                }
             }
         }
     }

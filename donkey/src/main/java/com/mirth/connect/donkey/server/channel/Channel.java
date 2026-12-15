@@ -897,6 +897,10 @@ public class Channel implements Runnable {
                 if (t instanceof InterruptedException) {
                     throw new PauseException("Pause channel task for " + name + " (" + channelId + ") terminated by halt notification.", t);
                 }
+
+                // The source connector did not stop, so the channel is still running. Leave it
+                // STARTED: start, pause and resume all refuse a channel that is PAUSING.
+                updateCurrentState(DeployedState.STARTED);
                 throw new PauseException("Failed to pause channel " + name + " (" + channelId + ").", t);
             }
         } else {

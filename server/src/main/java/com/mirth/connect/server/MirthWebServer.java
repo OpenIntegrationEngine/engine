@@ -27,6 +27,7 @@ import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.zip.GZIPOutputStream;
 
@@ -52,6 +53,7 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.core.config.Configurator;
+import org.eclipse.jetty.http.HttpCookie;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpVersion;
 import org.eclipse.jetty.http.MimeTypes;
@@ -449,7 +451,7 @@ public class MirthWebServer extends Server {
         // Create the servlet handler for the API
     	ServletContextHandler apiServletContextHandler = new ServletContextHandler();
         apiServletContextHandler.setMaxFormContentSize(0);
-        apiServletContextHandler.setSessionHandler(new SessionHandler());
+        apiServletContextHandler.setSessionHandler(createApiSessionHandler(mirthProperties));
         apiServletContextHandler.setContextPath(contextPath + baseAPI + apiPath);
         apiServletContextHandler.addFilter(new FilterHolder(new ApiOriginFilter(mirthProperties)), "/*", EnumSet.of(DispatcherType.REQUEST));
         apiServletContextHandler.addFilter(new FilterHolder(new ClickjackingFilter(mirthProperties)), "/*", EnumSet.of(DispatcherType.REQUEST));
@@ -461,6 +463,35 @@ public class MirthWebServer extends Server {
         
         
         return apiServletContextHandler;
+    }
+
+    /**
+     * Creates the session handler for the REST API. The SameSite attribute of the session cookie
+     * can be set with "server.api.sessioncookie.samesite" (None, Lax or Strict). If the property is
+     * blank, the cookie is sent without a SameSite attribute, as before.
+     *
+     * Browsers only accept SameSite=None together with Secure, so the cookie is always marked
+     * Secure in that case, also when TLS is terminated by a proxy in front of an HTTP connector.
+     *
+     * Package-private and static so it can be unit tested without starting the web server.
+     */
+    static SessionHandler createApiSessionHandler(PropertiesConfiguration mirthProperties) {
+        SessionHandler sessionHandler = new SessionHandler();
+        String sameSite = StringUtils.trimToEmpty(mirthProperties.getString("server.api.sessioncookie.samesite", ""));
+
+        if (!sameSite.isEmpty()) {
+            try {
+                HttpCookie.SameSite value = HttpCookie.SameSite.valueOf(sameSite.toUpperCase(Locale.ROOT));
+                sessionHandler.setSameSite(value);
+                if (value == HttpCookie.SameSite.NONE) {
+                    sessionHandler.getSessionCookieConfig().setSecure(true);
+                }
+            } catch (IllegalArgumentException e) {
+                LogManager.getLogger(MirthWebServer.class).error("Invalid value \"" + sameSite + "\" for server.api.sessioncookie.samesite, expected None, Lax or Strict. The SameSite attribute will not be set.");
+            }
+        }
+
+        return sessionHandler;
     }
     
     private void addApiServlets(HandlerList handlers, ServletContextHandler apiServletContextHandler, String contextPath, String baseAPI, boolean apiAllowHTTP, Version version, PropertiesConfiguration mirthProperties) {

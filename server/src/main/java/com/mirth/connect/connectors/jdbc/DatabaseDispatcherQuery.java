@@ -26,6 +26,7 @@ import com.mirth.connect.donkey.model.message.Status;
 import com.mirth.connect.donkey.server.ConnectorTaskException;
 import com.mirth.connect.server.controllers.ContextFactoryController;
 import com.mirth.connect.server.controllers.ControllerFactory;
+import com.mirth.connect.server.util.JtdsSupport;
 import com.mirth.connect.server.util.javascript.MirthContextFactory;
 
 public class DatabaseDispatcherQuery implements DatabaseDispatcherDelegate {
@@ -155,7 +156,11 @@ public class DatabaseDispatcherQuery implements DatabaseDispatcherDelegate {
 
         // If a custom driver was not created, use the default one
         if (customDriver == null) {
-            Class.forName(props.getDriver());
+            try {
+                Class.forName(props.getDriver());
+            } catch (ClassNotFoundException cnfe) {
+                throw JtdsSupport.explainMissingDriver(props.getDriver(), cnfe);
+            }
         }
     }
 

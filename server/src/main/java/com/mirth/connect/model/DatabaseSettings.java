@@ -36,6 +36,13 @@ public class DatabaseSettings extends AbstractSettings implements Serializable, 
     public static final int DEFAULT_MAX_RETRY = 2;
     public static final int DEFAULT_MAX_RETRY_WAIT_TIME = 10000;
 
+    /**
+     * jTDS is no longer bundled (4.8.0), but a user can still supply the jar. These identify a
+     * configuration that relies on it.
+     */
+    public static final String JTDS_DRIVER = "net.sourceforge.jtds.jdbc.Driver";
+    public static final String JTDS_URL_PREFIX = "jdbc:jtds:";
+
     private static Map<String, String> databaseDriverMap = null;
     private static Map<String, Boolean> databaseJdbc4Map = null;
     private static Map<String, String> databaseTestQueryMap = null;
@@ -46,15 +53,15 @@ public class DatabaseSettings extends AbstractSettings implements Serializable, 
         databaseDriverMap.put("mysql", "com.mysql.cj.jdbc.Driver");
         databaseDriverMap.put("oracle", "oracle.jdbc.OracleDriver");
         databaseDriverMap.put("postgres", "org.postgresql.Driver");
-        databaseDriverMap.put("sqlserver", "net.sourceforge.jtds.jdbc.Driver");
+        databaseDriverMap.put("sqlserver", "com.microsoft.sqlserver.jdbc.SQLServerDriver");
 
         databaseJdbc4Map = new HashMap<String, Boolean>();
         databaseJdbc4Map.put("derby", true);
         databaseJdbc4Map.put("mysql", true);
         databaseJdbc4Map.put("oracle", true);
         databaseJdbc4Map.put("postgres", true);
-        // JTDS does not support JDBC 4.0 operations
-        databaseJdbc4Map.put("sqlserver", false);
+        // A user-supplied jTDS driver is the exception; see isJdbc4(String, String)
+        databaseJdbc4Map.put("sqlserver", true);
 
         databaseTestQueryMap = new HashMap<String, String>();
         databaseTestQueryMap.put("derby", "SELECT 1");
@@ -247,32 +254,57 @@ public class DatabaseSettings extends AbstractSettings implements Serializable, 
         this.databaseConnectionMaxRetryWaitTimeInMs = databaseConnectionMaxRetryWaitTimeInMs;
     }
 
+    public static boolean isJtdsUrl(String url) {
+        return StringUtils.startsWithIgnoreCase(StringUtils.trim(url), JTDS_URL_PREFIX);
+    }
+
+    /*
+     * With no explicit driver, a jdbc:jtds: URL selects jTDS: the Microsoft driver would reject the
+     * URL anyway, and this way an install that supplies the jTDS jar keeps working unchanged.
+     */
     String getMappedDatabaseDriver() {
-        if (StringUtils.isBlank(databaseDriver)) {
-            return MapUtils.getString(databaseDriverMap, getDatabase());
-        } else {
+        if (StringUtils.isNotBlank(databaseDriver)) {
             return databaseDriver;
+        } else if (isJtdsUrl(databaseUrl)) {
+            return JTDS_DRIVER;
+        } else {
+            return MapUtils.getString(databaseDriverMap, getDatabase());
         }
     }
 
     String getMappedReadOnlyDatabaseDriver() {
-        if (StringUtils.isBlank(databaseReadOnlyDriver)) {
-            if (StringUtils.isNotBlank(getDatabaseReadOnly()) && !StringUtils.equalsIgnoreCase(getDatabase(), getDatabaseReadOnly())) {
-                return MapUtils.getString(databaseDriverMap, getDatabaseReadOnly());
-            } else {
-                return getMappedDatabaseDriver();
-            }
-        } else {
+        if (StringUtils.isNotBlank(databaseReadOnlyDriver)) {
             return databaseReadOnlyDriver;
+        } else if (isJtdsUrl(databaseReadOnlyUrl)) {
+            return JTDS_DRIVER;
+        } else if (StringUtils.isNotBlank(getDatabaseReadOnly()) && !StringUtils.equalsIgnoreCase(getDatabase(), getDatabaseReadOnly())) {
+            return MapUtils.getString(databaseDriverMap, getDatabaseReadOnly());
+        } else if (StringUtils.isNotBlank(databaseReadOnlyUrl) && StringUtils.isBlank(databaseDriver)) {
+            // Own non-jTDS URL: don't inherit a driver inferred from the read/write URL
+            return MapUtils.getString(databaseDriverMap, getDatabase());
+        } else {
+            return getMappedDatabaseDriver();
         }
     }
 
+    /*
+     * Follows the driver actually in use, not just the database type: jTDS doesn't implement JDBC 4
+     * methods such as isValid(), so it needs the test query instead.
+     */
+    private static Boolean isJdbc4(String database, String driver) {
+        Boolean jdbc4 = MapUtils.getBoolean(databaseJdbc4Map, database);
+        if (jdbc4 != null && JTDS_DRIVER.equals(driver)) {
+            return false;
+        }
+        return jdbc4;
+    }
+
     private Boolean getMappedJdbc4() {
-        return MapUtils.getBoolean(databaseJdbc4Map, getDatabase());
+        return isJdbc4(getDatabase(), getMappedDatabaseDriver());
     }
 
     private Boolean getMappedReadOnlyJdbc4() {
-        return MapUtils.getBoolean(databaseJdbc4Map, StringUtils.defaultIfBlank(getDatabaseReadOnly(), getDatabase()));
+        return isJdbc4(StringUtils.defaultIfBlank(getDatabaseReadOnly(), getDatabase()), getMappedReadOnlyDatabaseDriver());
     }
 
     private String getMappedTestQuery() {

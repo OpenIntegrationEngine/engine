@@ -20,6 +20,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.mirth.connect.connectors.jdbc.CustomDriver;
+import com.mirth.connect.server.util.JtdsSupport;
 import com.mirth.connect.server.util.javascript.MirthContextFactory;
 
 /**
@@ -163,7 +164,11 @@ public class DatabaseConnectionFactory {
 
         // If a custom driver was not created, use the default one
         if (customDriverInfo.customDriver == null) {
-            Class.forName(driver, true, Thread.currentThread().getContextClassLoader());
+            try {
+                Class.forName(driver, true, Thread.currentThread().getContextClassLoader());
+            } catch (ClassNotFoundException cnfe) {
+                throw JtdsSupport.explainMissingDriver(driver, cnfe);
+            }
         }
 
         return customDriverInfo;

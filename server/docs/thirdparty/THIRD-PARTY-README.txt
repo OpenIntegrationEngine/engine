@@ -263,21 +263,6 @@ Its source code is available at:
 --------------------------------------------------------------------------------
 
 
-The jTDS JDBC driver version 1.3.1 is covered by the LGPL version 2.1 (see
-LGPL-2.1.txt). The library source code is available at
-http://jtds.sourceforge.net/. The following file has been changed, and the
-modified source is included in the Open Integration Engine source code at:
-
-	server/src/main/java/net/sourceforge/jtds/ssl/TdsTlsOutputStream.java
-	
-	Changes: Fixes made to allow SSL/TLS connections. More information here:
-	https://sourceforge.net/p/jtds/bugs/725/
-	https://sourceforge.net/p/jtds/patches/129/#08be
-
-
---------------------------------------------------------------------------------
-
-
 The MySQL Connector/J JDBC Driver version 8.4.0 is covered by the GPL
 version 2 with Oracle's Free and Open Source Software ("FOSS") License
 Exception (see MYSQL-CONNECTOR-LICENSE.txt). The library source code is

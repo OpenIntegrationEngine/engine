@@ -15,7 +15,11 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import java.util.Properties;
+
 import org.junit.Test;
+
+import com.mirth.connect.donkey.model.DatabaseConstants;
 
 public class DatabaseSettingsTest {
 
@@ -83,7 +87,7 @@ public class DatabaseSettingsTest {
         databaseSettings.setDatabaseDriver(null);
         databaseSettings.setDatabaseReadOnly("sqlserver");
         databaseSettings.setDatabaseReadOnlyDriver(null);
-        assertEquals("net.sourceforge.jtds.jdbc.Driver", databaseSettings.getMappedReadOnlyDatabaseDriver());
+        assertEquals(MSSQL_DRIVER, databaseSettings.getMappedReadOnlyDatabaseDriver());
         verify(databaseSettings, times(0)).getMappedDatabaseDriver();
     }
 
@@ -96,5 +100,68 @@ public class DatabaseSettingsTest {
         databaseSettings.setDatabaseReadOnlyDriver("test");
         assertEquals("test", databaseSettings.getMappedReadOnlyDatabaseDriver());
         verify(databaseSettings, times(0)).getMappedDatabaseDriver();
+    }
+
+    @Test
+    public void sqlServer_DefaultsToMicrosoftDriverWithJdbc4() throws Exception {
+        Properties properties = sqlServer("jdbc:sqlserver://localhost:1433;databaseName=mirthdb", null).getProperties();
+        assertEquals(MSSQL_DRIVER, properties.getProperty(DatabaseConstants.DATABASE_DRIVER));
+        assertEquals("true", properties.getProperty(DatabaseConstants.DATABASE_JDBC4));
+    }
+
+    @Test
+    public void sqlServer_JtdsUrlWithoutDriver_SelectsJtdsWithoutJdbc4() throws Exception {
+        Properties properties = sqlServer(" JDBC:JTDS:sqlserver://localhost:1433/mirthdb", null).getProperties();
+        assertEquals(DatabaseSettings.JTDS_DRIVER, properties.getProperty(DatabaseConstants.DATABASE_DRIVER));
+        assertEquals("false", properties.getProperty(DatabaseConstants.DATABASE_JDBC4));
+        assertEquals("SELECT 1", properties.getProperty(DatabaseConstants.DATABASE_TEST_QUERY));
+    }
+
+    @Test
+    public void sqlServer_ExplicitJtdsDriver_NotJdbc4() throws Exception {
+        Properties properties = sqlServer("jdbc:jtds:sqlserver://localhost/mirthdb", DatabaseSettings.JTDS_DRIVER).getProperties();
+        assertEquals("false", properties.getProperty(DatabaseConstants.DATABASE_JDBC4));
+    }
+
+    @Test
+    public void sqlServer_ExplicitMicrosoftDriver_Jdbc4() throws Exception {
+        // Was false before 4.8.0 because the flag followed the database name, not the driver
+        Properties properties = sqlServer("jdbc:sqlserver://localhost;databaseName=mirthdb", MSSQL_DRIVER).getProperties();
+        assertEquals("true", properties.getProperty(DatabaseConstants.DATABASE_JDBC4));
+    }
+
+    @Test
+    public void readOnly_FollowsItsOwnUrl() throws Exception {
+        DatabaseSettings jtdsReadOnly = sqlServer("jdbc:sqlserver://primary;databaseName=mirthdb", null);
+        jtdsReadOnly.setDatabaseReadOnlyUrl("jdbc:jtds:sqlserver://replica/mirthdb");
+        Properties properties = jtdsReadOnly.getProperties();
+        assertEquals(MSSQL_DRIVER, properties.getProperty(DatabaseConstants.DATABASE_DRIVER));
+        assertEquals(DatabaseSettings.JTDS_DRIVER, properties.getProperty(DatabaseConstants.DATABASE_READONLY_DRIVER));
+        assertEquals("true", properties.getProperty(DatabaseConstants.DATABASE_JDBC4));
+        assertEquals("false", properties.getProperty(DatabaseConstants.DATABASE_READONLY_JDBC4));
+
+        DatabaseSettings microsoftReadOnly = sqlServer("jdbc:jtds:sqlserver://primary/mirthdb", null);
+        microsoftReadOnly.setDatabaseReadOnlyUrl("jdbc:sqlserver://replica;databaseName=mirthdb");
+        properties = microsoftReadOnly.getProperties();
+        assertEquals(DatabaseSettings.JTDS_DRIVER, properties.getProperty(DatabaseConstants.DATABASE_DRIVER));
+        assertEquals(MSSQL_DRIVER, properties.getProperty(DatabaseConstants.DATABASE_READONLY_DRIVER));
+        assertEquals("true", properties.getProperty(DatabaseConstants.DATABASE_READONLY_JDBC4));
+    }
+
+    @Test
+    public void readOnly_WithoutUrl_InheritsInferredDriver() throws Exception {
+        DatabaseSettings databaseSettings = sqlServer("jdbc:jtds:sqlserver://primary/mirthdb", null);
+        assertEquals(DatabaseSettings.JTDS_DRIVER, databaseSettings.getMappedReadOnlyDatabaseDriver());
+        assertEquals("false", databaseSettings.getProperties().getProperty(DatabaseConstants.DATABASE_READONLY_JDBC4));
+    }
+
+    private static final String MSSQL_DRIVER = "com.microsoft.sqlserver.jdbc.SQLServerDriver";
+
+    private static DatabaseSettings sqlServer(String url, String driver) {
+        DatabaseSettings databaseSettings = new DatabaseSettings();
+        databaseSettings.setDatabase("sqlserver");
+        databaseSettings.setDatabaseUrl(url);
+        databaseSettings.setDatabaseDriver(driver);
+        return databaseSettings;
     }
 }

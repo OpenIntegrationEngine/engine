@@ -26,6 +26,7 @@ import com.mirth.connect.client.core.api.MirthApiException;
 import com.mirth.connect.server.api.MirthServlet;
 import com.mirth.connect.server.controllers.ContextFactoryController;
 import com.mirth.connect.server.controllers.ControllerFactory;
+import com.mirth.connect.server.util.JtdsSupport;
 import com.mirth.connect.server.util.TemplateValueReplacer;
 import com.mirth.connect.server.util.javascript.MirthContextFactory;
 
@@ -67,7 +68,11 @@ public class DatabaseConnectorServlet extends MirthServlet implements DatabaseCo
             }
 
             if (customDriver == null) {
-                Class.forName(driver);
+                try {
+                    Class.forName(driver);
+                } catch (ClassNotFoundException cnfe) {
+                    throw JtdsSupport.explainMissingDriver(driver, cnfe);
+                }
             }
 
             int oldLoginTimeout = DriverManager.getLoginTimeout();

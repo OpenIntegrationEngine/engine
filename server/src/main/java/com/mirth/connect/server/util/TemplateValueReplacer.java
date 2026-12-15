@@ -15,14 +15,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.apache.velocity.VelocityContext;
 
 import com.mirth.connect.donkey.model.message.ConnectorMessage;
 import com.mirth.connect.donkey.model.message.Message;
+import com.mirth.connect.plugins.ValueReplacerPlugin;
 import com.mirth.connect.server.controllers.ConfigurationController;
+import com.mirth.connect.server.controllers.ExtensionController;
 import com.mirth.connect.util.ValueReplacer;
 
 public class TemplateValueReplacer extends ValueReplacer {
+    private static final Logger logger = LogManager.getLogger(TemplateValueReplacer.class);
+
     /**
      * Replaces variables in the template. Uses the default context along with the global channel
      * variable map.
@@ -130,7 +136,35 @@ public class TemplateValueReplacer extends ValueReplacer {
         VelocityContext context = super.getDefaultContext();
         loadContextFromMap(context, ConfigurationController.getInstance().getConfigurationMap());
         loadContextFromMap(context, GlobalVariableStore.getInstance().getVariables());
+        loadContextFromPlugins(context);
         return context;
+    }
+
+    /**
+     * Adds the entries from all value replacer plugins. They are put into the context directly
+     * rather than through loadContextFromMap, so they are not exposed through the $maps tool.
+     */
+    private void loadContextFromPlugins(VelocityContext context) {
+        ExtensionController extensionController = ExtensionController.getInstance();
+        Map<String, ValueReplacerPlugin> plugins = extensionController != null ? extensionController.getValueReplacerPlugins() : null;
+
+        if (plugins == null) {
+            return;
+        }
+
+        for (ValueReplacerPlugin plugin : plugins.values()) {
+            try {
+                Map<String, Object> entries = plugin.getReplacementContext();
+
+                if (entries != null) {
+                    for (Entry<String, Object> entry : entries.entrySet()) {
+                        context.put(entry.getKey(), entry.getValue());
+                    }
+                }
+            } catch (Exception e) {
+                logger.warn("Value replacer plugin " + plugin.getPluginPointName() + " failed to provide its replacement context", e);
+            }
+        }
     }
 
     /**

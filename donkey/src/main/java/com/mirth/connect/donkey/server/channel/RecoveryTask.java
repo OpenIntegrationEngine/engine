@@ -180,7 +180,7 @@ public class RecoveryTask implements Callable<Void> {
                         unfinishedMinMessageId = unfinishedMessages.pollFirst().getMessageId() + 1;
 
                         // If the unfinishedMessage and pendingMessage have the same messageId, remove the pendingMessage from the buffer
-                        if (pendingMessage != null && unfinishedMessage.getMessageId() == pendingMessage.getMessageId()) {
+                        if (pendingMessage != null && unfinishedMessage.getMessageId().equals(pendingMessage.getMessageId())) {
                             pendingMinMessageId = pendingMessages.pollFirst().getMessageId() + 1;
                             pendingMessage = pendingMessages.peekFirst();
                         }
@@ -263,7 +263,7 @@ public class RecoveryTask implements Callable<Void> {
                                 if (metaDataIds == null || metaDataIds.contains(id)) {
                                     // Don't add the ID to the enabled list if it already exists in the database
                                     // This doesn't apply to the current metadata ID, which will always be there
-                                    if (!unfinishedMessage.getConnectorMessages().containsKey(id) || id == metaDataId) {
+                                    if (!unfinishedMessage.getConnectorMessages().containsKey(id) || id.equals(metaDataId)) {
                                         enabledMetaDataIds.add(id);
                                     }
                                 }

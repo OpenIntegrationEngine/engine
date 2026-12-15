@@ -1257,15 +1257,17 @@ public class Channel implements Runnable {
         boolean lockAcquired = false;
         Long persistedMessageId = null;
 
-        try {
-            synchronized (dispatchThreads) {
-                if (!shuttingDown) {
-                    dispatchThreads.add(currentThread);
-                } else {
-                    throw new ChannelException(true);
-                }
+        // Outside the try: a dispatch refused because the channel is shutting down must reach the
+        // caller as stopped, not be caught below and reported as a processing error.
+        synchronized (dispatchThreads) {
+            if (!shuttingDown) {
+                dispatchThreads.add(currentThread);
+            } else {
+                throw new ChannelException(true);
             }
+        }
 
+        try {
             if (StringUtils.contains(originalThreadName, channelId)) {
                 currentThread.setName("Channel Dispatch Thread < " + originalThreadName);
             } else {

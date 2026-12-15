@@ -9,11 +9,13 @@
 
 package com.mirth.connect.donkey.server.channel;
 
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -105,6 +107,32 @@ public class ChannelTest {
         expectedMessageId++;
         verify(channel.getDaoFactory().getDao(), times(0)).insertMessageAttachment(channel.getChannelId(), expectedMessageId, attachment1);
         assertNull(rawMessage.getAttachments());
+    }
+
+    // OpenIntegrationEngine/engine#705
+    @Test
+    public void testBatchDispatchDuringStopThrowsStoppedException() throws Exception {
+        final Channel channel = createChannel();
+        channel.start(null);
+
+        final ChannelException[] thrown = new ChannelException[1];
+        // stop() calls acquireAll() after it sets shuttingDown, while the state is still STOPPING
+        doAnswer(new Answer<Void>() {
+            @Override
+            public Void answer(InvocationOnMock invocation) throws Throwable {
+                try {
+                    channel.dispatchRawMessage(new RawMessage(""), true);
+                } catch (ChannelException e) {
+                    thrown[0] = e;
+                }
+                return null;
+            }
+        }).when(channel.getProcessLock()).acquireAll();
+
+        channel.stop();
+
+        assertNotNull(thrown[0]);
+        assertTrue(thrown[0].isStopped());
     }
 
     private Channel createChannel() {

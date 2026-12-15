@@ -237,7 +237,6 @@
    "file": "jsr181-api-1.0.jar"
   },
   "javax.persistence:persistence-api": "jersey/ext",
-  "javax.servlet:javax.servlet-api": "javax",
   "javax.validation:validation-api": "jersey/ext",
   "javax.ws.rs:javax.ws.rs-api": "javax",
   "javax.xml.bind:jaxb-api": "javax/jaxb",
@@ -282,12 +281,19 @@
   "org.bouncycastle:bcutil-jdk18on": "",
   "org.eclipse.jdt:ecj": {
    "dir": "jetty/jsp",
-   "file": "org.eclipse.jdt.ecj-3.19.0.jar"
+   "file": "org.eclipse.jdt.ecj-3.33.0.jar"
   },
+  "org.eclipse.jetty.ee8:jetty-ee8-annotations": "jetty",
+  "org.eclipse.jetty.ee8:jetty-ee8-apache-jsp": "jetty/jsp",
+  "org.eclipse.jetty.ee8:jetty-ee8-nested": "jetty",
+  "org.eclipse.jetty.ee8:jetty-ee8-plus": "jetty",
+  "org.eclipse.jetty.ee8:jetty-ee8-security": "jetty",
+  "org.eclipse.jetty.ee8:jetty-ee8-servlet": "jetty",
+  "org.eclipse.jetty.ee8:jetty-ee8-webapp": "jetty",
+  "org.eclipse.jetty.ee:jetty-ee-webapp": "jetty",
   "org.eclipse.jetty.toolchain:jetty-schemas": "jetty",
-  "org.eclipse.jetty:apache-jsp": "jetty/jsp",
+  "org.eclipse.jetty.toolchain:jetty-servlet-api": "javax",
   "org.eclipse.jetty:jetty-annotations": "jetty",
-  "org.eclipse.jetty:jetty-continuation": "jetty",
   "org.eclipse.jetty:jetty-http": "jetty",
   "org.eclipse.jetty:jetty-io": "jetty",
   "org.eclipse.jetty:jetty-jndi": "jetty",
@@ -295,10 +301,9 @@
   "org.eclipse.jetty:jetty-rewrite": "jetty",
   "org.eclipse.jetty:jetty-security": "jetty",
   "org.eclipse.jetty:jetty-server": "jetty",
-  "org.eclipse.jetty:jetty-servlet": "jetty",
+  "org.eclipse.jetty:jetty-session": "jetty",
   "org.eclipse.jetty:jetty-util": "jetty",
   "org.eclipse.jetty:jetty-util-ajax": "jetty",
-  "org.eclipse.jetty:jetty-webapp": "jetty",
   "org.eclipse.jetty:jetty-xml": "jetty",
   "org.glassfish.external:management-api": {
    "dir": "javax/jaxws/ext",
@@ -318,8 +323,6 @@
   "org.glassfish.jaxb:jaxb-runtime": "javax/jaxb",
   "org.glassfish.jaxb:txw2": "javax/jaxb/ext",
   "org.glassfish.jersey.bundles.repackaged:jersey-guava": "jersey",
-  "org.glassfish.jersey.containers:jersey-container-jetty-http": "jersey",
-  "org.glassfish.jersey.containers:jersey-container-jetty-servlet": "jersey",
   "org.glassfish.jersey.containers:jersey-container-servlet": "jersey",
   "org.glassfish.jersey.containers:jersey-container-servlet-core": "jersey",
   "org.glassfish.jersey.core:jersey-client": "jersey",
@@ -333,14 +336,8 @@
   "org.jdom:jdom2": "",
   "org.jvnet.mimepull:mimepull": "javax/jaxws/ext",
   "org.jvnet.staxex:stax-ex": "javax/jaxws/ext",
-  "org.mortbay.jasper:apache-el": {
-   "dir": "jetty/jsp",
-   "file": "org.mortbay.jasper.apache-el-8.5.70.jar"
-  },
-  "org.mortbay.jasper:apache-jsp": {
-   "dir": "jetty/jsp",
-   "file": "org.mortbay.jasper.apache-jsp-8.5.70.jar"
-  },
+  "org.mortbay.jasper:mortbay-apache-el": "jetty/jsp",
+  "org.mortbay.jasper:mortbay-apache-jsp": "jetty/jsp",
   "org.mozilla:rhino": "",
   "org.mybatis:mybatis": "",
   "org.osgi:org.osgi.core": "jersey/ext",

@@ -19,7 +19,6 @@ import java.util.Set;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.eclipse.jetty.util.MultiException;
 
 import com.mirth.connect.client.core.ControllerException;
 import com.mirth.connect.donkey.model.channel.DebugOptions;
@@ -559,5 +558,48 @@ public class ServerConfigurationRestorer {
 
     ContextFactoryController getContextFactoryController() {
         return contextFactoryController;
+    }
+
+    /**
+     * Collects the errors from each step of a restore. This is the part of Jetty 9's
+     * org.eclipse.jetty.util.MultiException that the restore used; Jetty 12 removed that class.
+     * Adding a MultiException adds the errors it holds rather than the MultiException itself.
+     */
+    static class MultiException extends Exception {
+
+        private final List<Throwable> nested = new ArrayList<Throwable>();
+
+        MultiException() {
+            super("Multiple exceptions", null, false, false);
+        }
+
+        void add(Throwable throwable) {
+            if (throwable instanceof MultiException) {
+                nested.addAll(((MultiException) throwable).nested);
+            } else {
+                nested.add(throwable);
+            }
+        }
+
+        int size() {
+            return nested.size();
+        }
+
+        List<Throwable> getThrowables() {
+            return nested;
+        }
+
+        void ifExceptionThrowMulti() throws MultiException {
+            if (!nested.isEmpty()) {
+                MultiException multiException = new MultiException();
+                multiException.nested.addAll(nested);
+                throw multiException;
+            }
+        }
+
+        @Override
+        public String toString() {
+            return MultiException.class.getSimpleName() + (nested.isEmpty() ? "[]" : nested.toString());
+        }
     }
 }

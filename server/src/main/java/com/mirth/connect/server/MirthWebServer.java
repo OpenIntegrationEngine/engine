@@ -17,11 +17,10 @@ import java.io.OutputStream;
 import java.lang.annotation.Annotation;
 import java.nio.file.Paths;
 import java.security.KeyStore;
+import java.security.Principal;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Enumeration;
 import java.util.HashSet;
@@ -30,6 +29,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.zip.GZIPOutputStream;
 
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.X509ExtendedKeyManager;
 import javax.servlet.DispatcherType;
 import javax.servlet.ServletException;
 import javax.servlet.http.HttpServletRequest;
@@ -52,39 +53,42 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.core.config.Configurator;
+import org.eclipse.jetty.ee8.nested.AbstractHandler;
+import org.eclipse.jetty.ee8.nested.ContextHandler;
+import org.eclipse.jetty.ee8.nested.HandlerWrapper;
+import org.eclipse.jetty.ee8.nested.Request;
+import org.eclipse.jetty.ee8.nested.ResourceHandler;
+import org.eclipse.jetty.ee8.nested.SessionHandler;
+import org.eclipse.jetty.ee8.servlet.FilterHolder;
+import org.eclipse.jetty.ee8.servlet.ServletContextHandler;
+import org.eclipse.jetty.ee8.servlet.ServletHolder;
+import org.eclipse.jetty.ee8.webapp.WebAppContext;
+import org.eclipse.jetty.http.HttpCompliance;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpVersion;
 import org.eclipse.jetty.http.MimeTypes;
+import org.eclipse.jetty.http.UriCompliance;
+import org.eclipse.jetty.http.content.CachingHttpContentFactory;
+import org.eclipse.jetty.http.content.HttpContent;
 import org.eclipse.jetty.server.Connector;
 import org.eclipse.jetty.server.HttpConfiguration;
 import org.eclipse.jetty.server.HttpConnectionFactory;
-import org.eclipse.jetty.server.LowResourceMonitor;
-import org.eclipse.jetty.server.Request;
 import org.eclipse.jetty.server.SecureRequestCustomizer;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.server.SslConnectionFactory;
-import org.eclipse.jetty.server.handler.AbstractHandler;
-import org.eclipse.jetty.server.handler.ContextHandler;
+import org.eclipse.jetty.server.handler.ContextHandlerCollection;
 import org.eclipse.jetty.server.handler.DefaultHandler;
-import org.eclipse.jetty.server.handler.HandlerList;
-import org.eclipse.jetty.server.handler.ResourceHandler;
-import org.eclipse.jetty.server.session.DatabaseAdaptor;
-import org.eclipse.jetty.server.session.DefaultSessionCacheFactory;
-import org.eclipse.jetty.server.session.JDBCSessionDataStore.SessionTableSchema;
-import org.eclipse.jetty.server.session.JDBCSessionDataStoreFactory;
-import org.eclipse.jetty.server.session.NullSessionCacheFactory;
-import org.eclipse.jetty.server.session.NullSessionDataStore;
-import org.eclipse.jetty.server.session.SessionCache;
-import org.eclipse.jetty.server.session.SessionDataStore;
-import org.eclipse.jetty.server.session.SessionDataStoreFactory;
-import org.eclipse.jetty.server.session.SessionHandler;
-import org.eclipse.jetty.servlet.FilterHolder;
-import org.eclipse.jetty.servlet.ServletContextHandler;
-import org.eclipse.jetty.servlet.ServletHolder;
+import org.eclipse.jetty.session.DatabaseAdaptor;
+import org.eclipse.jetty.session.DefaultSessionCacheFactory;
+import org.eclipse.jetty.session.JDBCSessionDataStore.SessionTableSchema;
+import org.eclipse.jetty.session.JDBCSessionDataStoreFactory;
+import org.eclipse.jetty.session.NullSessionCacheFactory;
+import org.eclipse.jetty.session.NullSessionDataStore;
+import org.eclipse.jetty.session.SessionCache;
+import org.eclipse.jetty.session.SessionDataStore;
+import org.eclipse.jetty.session.SessionDataStoreFactory;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
-import org.eclipse.jetty.webapp.Configuration;
-import org.eclipse.jetty.webapp.WebAppContext;
 import org.glassfish.jersey.media.multipart.MultiPartFeature;
 import org.glassfish.jersey.server.ServerProperties;
 import org.glassfish.jersey.server.wadl.internal.generators.WadlGeneratorJAXBGrammarGenerator;
@@ -125,11 +129,26 @@ public class MirthWebServer extends Server {
     private static final String CONNECTOR = "connector";
     private static final String CONNECTOR_SSL = "sslconnector";
 
+    /*
+     * Jetty 12 rejects request paths and Host headers that Jetty 9 accepted. Some of them are
+     * needed: an API path can hold a name, such as a user name or a configuration map key, in
+     * which a client encodes a slash, percent sign or backslash as %2F, %25 or %5C. The rest are
+     * kept only so that the upgrade does not change what the server accepts. None of it is good
+     * practice; it is here for backwards compatibility.
+     *
+     * Paths: the same list as the HTTP Listener, which DefaultHttpConfiguration explains.
+     *
+     * Host: Jetty 9 accepted more than one Host header, and one that differs from the host in a
+     * full request URL.
+     */
+    private static final UriCompliance URI_COMPLIANCE = UriCompliance.LEGACY.with("JETTY_9_WEB_SERVER", UriCompliance.Violation.ILLEGAL_PATH_CHARACTERS, UriCompliance.Violation.BAD_UTF8_ENCODING).without("JETTY_9_WEB_SERVER", UriCompliance.Violation.USER_INFO);
+    private static final HttpCompliance HTTP_COMPLIANCE = HttpCompliance.RFC9110.with("JETTY_9_WEB_SERVER", HttpCompliance.Violation.DUPLICATE_HOST_HEADERS, HttpCompliance.Violation.MISMATCHED_AUTHORITY);
+
     private Logger logger = LogManager.getLogger(getClass());
     private ConfigurationController configurationController = ControllerFactory.getFactory().createConfigurationController();
     private ExtensionController extensionController = ControllerFactory.getFactory().createExtensionController();
     private List<WebAppContext> webapps;
-    private HandlerList handlers;
+    private ContextHandlerCollection handlers;
     private ServerConnector connector;
     private ServerConnector sslConnector;
 
@@ -153,6 +172,8 @@ public class MirthWebServer extends Server {
             HttpConfiguration config = new HttpConfiguration();
             config.setSendServerVersion(false);
             config.setSendXPoweredBy(false);
+            config.setUriCompliance(URI_COMPLIANCE);
+            config.setHttpCompliance(HTTP_COMPLIANCE);
             connector = new ServerConnector(this, new HttpConnectionFactory(config));
             connector.setName(CONNECTOR);
             connector.setHost(mirthProperties.getString("http.host", "0.0.0.0"));
@@ -193,7 +214,15 @@ public class MirthWebServer extends Server {
             addBean(sessionCacheFactory);
         }
 
-        handlers = new HandlerList();
+        /*
+         * Jetty 12 routes each request to the context with the longest matching path and ends it
+         * there; a context no longer passes requests it does not handle on to the next one. The
+         * only requests it still passes on are those from a connector it is not served on, as the
+         * API is not served over plain HTTP. Files that used to be served by a separate context
+         * sharing a path with servlets are now served by a ResourceHandler inside the servlet
+         * context, ahead of its servlets.
+         */
+        handlers = new ContextHandlerCollection();
         String contextPath = mirthProperties.getString("http.contextpath", "");
 
         // Add a starting slash if one does not exist
@@ -215,28 +244,32 @@ public class MirthWebServer extends Server {
             clientLibPath = ControllerFactory.getFactory().createConfigurationController().getBaseDir() + File.separator + "client-lib" + File.separator;
         }
 
+        /*
+         * Each ResourceHandler gets its own resource base: in Jetty 12 a ResourceHandler that takes
+         * its base from the context fails with a NullPointerException on a directory request.
+         */
+
         // Create the lib context
         ContextHandler libContextHandler = new ContextHandler();
         libContextHandler.setContextPath(contextPath + "/webstart/client-lib");
-        libContextHandler.setResourceBase(clientLibPath);
-        libContextHandler.setHandler(new ResourceHandler());
+        ResourceHandler libResourceHandler = new UncachedResourceHandler();
+        libResourceHandler.setResourceBase(clientLibPath);
+        libContextHandler.setHandler(libResourceHandler);
         handlers.addHandler(libContextHandler);
 
         // Create the extensions context
         ContextHandler extensionsContextHandler = new ContextHandler();
         extensionsContextHandler.setContextPath(contextPath + "/webstart/extensions/libs");
         String extensionsPath = new File(ExtensionController.getExtensionsPath()).getPath();
-        extensionsContextHandler.setResourceBase(extensionsPath);
-        extensionsContextHandler.setHandler(new ResourceHandler());
+        ResourceHandler extensionsResourceHandler = new UncachedResourceHandler();
+        extensionsResourceHandler.setResourceBase(extensionsPath);
+        extensionsContextHandler.setHandler(extensionsResourceHandler);
         handlers.addHandler(extensionsContextHandler);
 
-        // Create the public_html context
-        ContextHandler publicContextHandler = new ContextHandler();
-        publicContextHandler.setContextPath(contextPath);
+        // Serve public_html, from the webstart servlet context below
+        ResourceHandler publicResourceHandler = new UncachedResourceHandler();
         String publicPath = ControllerFactory.getFactory().createConfigurationController().getBaseDir() + File.separator + "public_html";
-        publicContextHandler.setResourceBase(publicPath);
-        publicContextHandler.setHandler(new ResourceHandler());
-        handlers.addHandler(publicContextHandler);
+        publicResourceHandler.setResourceBase(publicPath);
 
         // Create Administrator Launcher installer contexts
         addLauncherInstallerContextHandlers(contextPath);
@@ -245,8 +278,8 @@ public class MirthWebServer extends Server {
         ContextHandler javadocsContextHandler = new ContextHandler();
         javadocsContextHandler.setContextPath(contextPath + "/javadocs");
         String javadocsPath = ControllerFactory.getFactory().createConfigurationController().getBaseDir() + File.separator + "docs" + File.separator + "javadocs";
-        javadocsContextHandler.setResourceBase(javadocsPath);
-        ResourceHandler javadocsResourceHandler = new ResourceHandler();
+        ResourceHandler javadocsResourceHandler = new UncachedResourceHandler();
+        javadocsResourceHandler.setResourceBase(javadocsPath);
         javadocsResourceHandler.setDirectoriesListed(true);
         javadocsContextHandler.setHandler(javadocsResourceHandler);
         handlers.addHandler(javadocsContextHandler);
@@ -275,10 +308,7 @@ public class MirthWebServer extends Server {
         File[] listOfFiles = new File(webappsDir).listFiles(filter);
 
         if (listOfFiles != null) {
-            // Since webapps may use JSP and JSTL, we need to enable the AnnotationConfiguration in order to correctly set up the JSP container.
-            Configuration.ClassList classlist = Configuration.ClassList.setServerDefault(this);
-            classlist.addBefore("org.eclipse.jetty.webapp.JettyWebXmlConfiguration", "org.eclipse.jetty.annotations.AnnotationConfiguration");
-
+            // Webapps may use JSP and JSTL, which need the AnnotationConfiguration. Jetty 12 enables it by default.
             for (File file : listOfFiles) {
                 logger.debug("webApp File Path: " + file.getAbsolutePath());
 
@@ -290,13 +320,13 @@ public class MirthWebServer extends Server {
                 DefaultSessionCacheFactory sessionCacheFactory = new DefaultSessionCacheFactory();
                 // Evict from the cache after the inactive period has elapsed, default value is 72 hours (3 days)
                 sessionCacheFactory.setEvictionPolicy(configurationController.getMaxInactiveSessionInterval());
-                SessionCache sessionCache = sessionCacheFactory.getSessionCache(sessionHandler);
+                SessionCache sessionCache = sessionCacheFactory.getSessionCache(sessionHandler.getSessionManager());
 
                 // Uses the same method as SessionHandler to determine the data store
                 SessionDataStore sessionDataStore = null;
                 SessionDataStoreFactory sessionDataStoreFactory = getBean(SessionDataStoreFactory.class);
                 if (sessionDataStoreFactory != null) {
-                    sessionDataStore = sessionDataStoreFactory.getSessionDataStore(sessionHandler);
+                    sessionDataStore = sessionDataStoreFactory.getSessionDataStore(sessionHandler.getSessionManager());
                 } else {
                     sessionDataStore = new NullSessionDataStore();
                 }
@@ -311,11 +341,29 @@ public class MirthWebServer extends Server {
                 webapp.addFilter(new FilterHolder(new StrictTransportSecurityFilter(mirthProperties)), "/*", EnumSet.of(DispatcherType.REQUEST));
 
                 /*
+                 * The connectors accept request paths that Jetty 12 rejects by default, because the
+                 * API needs some of them. A web app does not get them: on Jetty 12, with an encoded
+                 * slash in the path, a JSP under WEB-INF ran when it was requested directly. Jetty 9
+                 * answered 404 to such a request, and this answers 400.
+                 */
+                webapp.insertHandler(new HandlerWrapper() {
+                    @Override
+                    public void handle(String target, Request baseRequest, HttpServletRequest request, HttpServletResponse response) throws IOException, ServletException {
+                        if (baseRequest.getDispatcherType() == DispatcherType.REQUEST && baseRequest.getHttpURI().hasViolations()) {
+                            response.sendError(HttpServletResponse.SC_BAD_REQUEST);
+                            baseRequest.setHandled(true);
+                            return;
+                        }
+                        super.handle(target, baseRequest, request, response);
+                    }
+                });
+
+                /*
                  * Set the ContainerIncludeJarPattern so that Jetty examines these JARs for TLDs,
                  * web fragments, etc. If you omit the jar that contains the JSTL TLDs, the JSP
                  * engine will scan for them instead.
                  */
-                webapp.setAttribute("org.eclipse.jetty.server.webapp.ContainerIncludeJarPattern", ".*/[^/]*(javax\\.servlet-api|taglibs)[^/]*\\.jar$");
+                webapp.setAttribute("org.eclipse.jetty.server.webapp.ContainerIncludeJarPattern", ".*/[^/]*(jetty-servlet-api|taglibs)[^/]*\\.jar$");
 
                 logger.debug("webApp Context Path: " + webapp.getContextPath());
 
@@ -347,12 +395,14 @@ public class MirthWebServer extends Server {
         servletContextHandler.addFilter(new FilterHolder(new MethodFilter()), "/*", EnumSet.of(DispatcherType.REQUEST));
         servletContextHandler.addServlet(new ServletHolder(new WebStartServlet()), "/webstart.jnlp");
         servletContextHandler.addServlet(new ServletHolder(new WebStartServlet()), "/webstart");
+        // public_html is tried first, and anything it does not serve goes on to the servlets
+        servletContextHandler.insertHandler(publicResourceHandler);
         handlers.addHandler(servletContextHandler);
 
         // add the default handler for misc requests (favicon, etc.)
         DefaultHandler defaultHandler = new DefaultHandler();
-        defaultHandler.setServeIcon(false); // don't serve the Jetty favicon
-        handlers.addHandler(defaultHandler);
+        defaultHandler.setServeFavIcon(false); // don't serve the Jetty favicon
+        setDefaultHandler(defaultHandler);
 
         setHandler(handlers);
 
@@ -374,7 +424,7 @@ public class MirthWebServer extends Server {
                 // Ignore exception stopping
             }
             for (WebAppContext webapp : webapps) {
-                handlers.removeHandler(webapp);
+                handlers.removeHandler(webapp.get());
             }
             start();
         }
@@ -390,7 +440,28 @@ public class MirthWebServer extends Server {
             IOUtils.closeQuietly(is);
         }
 
-        SslContextFactory contextFactory = new SslContextFactory.Server();
+        SslContextFactory.Server contextFactory = new SslContextFactory.Server() {
+            /*
+             * Jetty 12 always chooses the certificate through its SNI key manager, which leaves out
+             * a certificate that is allowed to sign other certificates. With such a certificate
+             * under the "mirthconnect" alias no certificate is offered and every connection fails.
+             * Jetty 9 served that certificate by its alias, and so does this. A certificate that
+             * can sign others should not be a server certificate, but self-signed ones often are;
+             * this is here for backwards compatibility.
+             */
+            @Override
+            protected X509ExtendedKeyManager newSniX509ExtendedKeyManager(X509ExtendedKeyManager keyManager) {
+                if (getX509(getCertAlias()) != null) {
+                    return super.newSniX509ExtendedKeyManager(keyManager);
+                }
+                return new SslContextFactory.X509ExtendedKeyManagerWrapper(keyManager) {
+                    @Override
+                    public String chooseEngineServerAlias(String keyType, Principal[] issuers, SSLEngine engine) {
+                        return ArrayUtils.contains(getServerAliases(keyType, issuers), getCertAlias()) ? getCertAlias() : null;
+                    }
+                };
+            }
+        };
         contextFactory.setKeyStore(keyStore);
         contextFactory.setCertAlias("mirthconnect");
         contextFactory.setKeyManagerPassword(mirthProperties.getString("keystore.keypass"));
@@ -399,9 +470,17 @@ public class MirthWebServer extends Server {
         HttpConfiguration config = new HttpConfiguration();
         config.setSecureScheme("https");
         config.setSecurePort(mirthProperties.getInt("https.port"));
-        config.addCustomizer(new SecureRequestCustomizer());
+        /*
+         * Jetty 12 rejects a request whose host does not match the certificate. Jetty 9 only did so
+         * when SNI chose the certificate, which needs a key store with several certificates, or a
+         * certificate with a wildcard or several names, and so never happens with the default one.
+         * Clients reach the server by names the certificate does not carry.
+         */
+        config.addCustomizer(new SecureRequestCustomizer(false));
         config.setSendServerVersion(false);
         config.setSendXPoweredBy(false);
+        config.setUriCompliance(URI_COMPLIANCE);
+        config.setHttpCompliance(HTTP_COMPLIANCE);
 
         ServerConnector sslConnector = new ServerConnector(this, new SslConnectionFactory(contextFactory, HttpVersion.HTTP_1_1.asString()), new HttpConnectionFactory(config));
 
@@ -414,13 +493,6 @@ public class MirthWebServer extends Server {
          * idle for this amount of time.
          */
         sslConnector.setIdleTimeout(86400000);
-
-        LowResourceMonitor lowResourceMonitor = new LowResourceMonitor(this);
-        lowResourceMonitor.setMonitoredConnectors(Collections.singleton((Connector) sslConnector));
-        // If the number of connections open reaches 200
-        lowResourceMonitor.setMaxConnections(200);
-        // Then close connections after 200 seconds, which is the default MaxIdleTime value. This should affect existing connections as well.
-        lowResourceMonitor.setLowResourcesIdleTimeout(200000);
 
         sslConnector.setName(name);
         sslConnector.setHost(mirthProperties.getString("https.host", "0.0.0.0"));
@@ -463,7 +535,7 @@ public class MirthWebServer extends Server {
         return apiServletContextHandler;
     }
     
-    private void addApiServlets(HandlerList handlers, ServletContextHandler apiServletContextHandler, String contextPath, String baseAPI, boolean apiAllowHTTP, Version version, PropertiesConfiguration mirthProperties) {
+    private void addApiServlets(ContextHandlerCollection handlers, ServletContextHandler apiServletContextHandler, String contextPath, String baseAPI, boolean apiAllowHTTP, Version version, PropertiesConfiguration mirthProperties) {
         Version apiVersion = version;
         if (apiVersion == null) {
         	apiVersion = Version.getLatest();
@@ -481,7 +553,7 @@ public class MirthWebServer extends Server {
         handlers.addHandler(apiServletContextHandler);
     }
     
-    private void addSwaggerServlets(HandlerList handlers, ServletContextHandler apiServletContextHandler, String contextPath, String baseAPI, boolean apiAllowHTTP, PropertiesConfiguration mirthProperties) {
+    private void addSwaggerServlets(ContextHandlerCollection handlers, ServletContextHandler apiServletContextHandler, String contextPath, String baseAPI, boolean apiAllowHTTP, PropertiesConfiguration mirthProperties) {
     	String apiPath = "";
         Version apiVersion = Version.getLatest();
 
@@ -493,8 +565,8 @@ public class MirthWebServer extends Server {
         apiServletContextHandler.addServlet(swaggerVersionedServlet, contextPath + baseAPI + apiPath + "/openapi.json");
         apiServletContextHandler.addServlet(swaggerVersionedServlet, contextPath + baseAPI + apiPath + "/openapi.yaml");
 
-        // Add Swagger UI web page servlet
-        handlers.addHandler(getSwaggerContextHandler(contextPath, baseAPI, apiAllowHTTP, null));
+        // Add Swagger UI web page, tried before the API servlets
+        apiServletContextHandler.insertHandler(getSwaggerResourceHandler());
         
         // Add Swagger examples servlet
         ServletContextHandler swaggerExamplesServletContextHandler = new ServletContextHandler();
@@ -508,13 +580,10 @@ public class MirthWebServer extends Server {
         handlers.addHandler(swaggerExamplesServletContextHandler);
     }
 
-    private ContextHandler getSwaggerContextHandler(String contextPath, String baseAPI, boolean apiAllowHTTP, Version version) {
-        ContextHandler swaggerContextHandler = new ContextHandler();
-        swaggerContextHandler.setContextPath(contextPath + baseAPI + (version != null ? "/" + version.toString() : ""));
-        swaggerContextHandler.setResourceBase(ControllerFactory.getFactory().createConfigurationController().getBaseDir() + File.separator + "public_api_html");
-        swaggerContextHandler.setHandler(new ResourceHandler());
-        setConnectorNames(swaggerContextHandler, apiAllowHTTP);
-        return swaggerContextHandler;
+    private ResourceHandler getSwaggerResourceHandler() {
+        ResourceHandler swaggerResourceHandler = new UncachedResourceHandler();
+        swaggerResourceHandler.setResourceBase(ControllerFactory.getFactory().createConfigurationController().getBaseDir() + File.separator + "public_api_html");
+        return swaggerResourceHandler;
     }
 
     private void setConnectorNames(ContextHandler contextHandler, boolean apiAllowHTTP) {
@@ -754,14 +823,15 @@ public class MirthWebServer extends Server {
     private void addLauncherInstallerContextHandlers(String contextPath) {
         File installersDirectory = new File(ControllerFactory.getFactory().createConfigurationController().getBaseDir() + File.separator + "public_html" + File.separator + "installers");
 
-        Collection<File> installerFiles;
+        // Qualified because Server inherits a Collection type from Jetty's Handler
+        java.util.Collection<File> installerFiles;
         if (installersDirectory.exists() && installersDirectory.isDirectory()) {
             installerFiles = FileUtils.listFiles(installersDirectory, TrueFileFilter.TRUE, FalseFileFilter.FALSE);
         } else {
             installerFiles = new ArrayList<File>();
         }
 
-        MimeTypes mimeTypes = new MimeTypes();
+        MimeTypes.Mutable mimeTypes = new MimeTypes.Mutable();
         mimeTypes.addMimeMapping("dmg", "application/x-apple-diskimage");
         mimeTypes.addMimeMapping("sh", "text/x-sh");
         mimeTypes.addMimeMapping("exe", "application/octet-stream");
@@ -772,7 +842,7 @@ public class MirthWebServer extends Server {
         addLauncherInstallerContextHandler(contextPath, "windows-x64", "windows-x64", ".exe", installerFiles, mimeTypes);
     }
 
-    private void addLauncherInstallerContextHandler(String contextPath, String os, String fileSuffix, String fileExt, Collection<File> installers, MimeTypes mimeTypes) {
+    private void addLauncherInstallerContextHandler(String contextPath, String os, String fileSuffix, String fileExt, java.util.Collection<File> installers, MimeTypes mimeTypes) {
         File installerFile = null;
         for (File file : installers) {
             if (StringUtils.endsWithIgnoreCase(file.getName(), fileSuffix + fileExt)) {
@@ -786,6 +856,22 @@ public class MirthWebServer extends Server {
         contextHandler.setAllowNullPathInfo(true);
         contextHandler.setHandler(new InstallerFileHandler(installerFile, mimeTypes));
         handlers.addHandler(contextHandler);
+    }
+
+    /*
+     * Jetty 12's ResourceHandler keeps every file it has served in memory, up to 256 MB for each
+     * handler. Once a client has downloaded the client and extension libraries, that is about 100
+     * MB more than the server used with Jetty 9, which read each file from disk when it was
+     * requested. This turns the cache off.
+     */
+    private static class UncachedResourceHandler extends ResourceHandler {
+
+        @Override
+        protected HttpContent.Factory newHttpContentFactory() {
+            CachingHttpContentFactory contentFactory = (CachingHttpContentFactory) super.newHttpContentFactory();
+            contentFactory.setMaxCachedFiles(0);
+            return contentFactory;
+        }
     }
 
     private class InstallerFileHandler extends AbstractHandler {

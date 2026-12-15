@@ -60,24 +60,24 @@ import org.apache.http.entity.ContentType;
 import org.apache.http.protocol.HTTP;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.eclipse.jetty.ee8.nested.AbstractHandler;
+import org.eclipse.jetty.ee8.nested.Authentication;
+import org.eclipse.jetty.ee8.nested.Authentication.User;
+import org.eclipse.jetty.ee8.nested.ContextHandler;
+import org.eclipse.jetty.ee8.nested.Handler;
+import org.eclipse.jetty.ee8.nested.HandlerList;
+import org.eclipse.jetty.ee8.nested.Request;
+import org.eclipse.jetty.ee8.nested.ServletConstraint;
+import org.eclipse.jetty.ee8.security.ConstraintMapping;
+import org.eclipse.jetty.ee8.security.ConstraintSecurityHandler;
+import org.eclipse.jetty.ee8.security.ServerAuthException;
+import org.eclipse.jetty.ee8.security.UserAuthentication;
 import org.eclipse.jetty.http.HttpMethod;
+import org.eclipse.jetty.http.HttpScheme;
 import org.eclipse.jetty.http.HttpURI;
-import org.eclipse.jetty.security.AbstractLoginService.UserPrincipal;
-import org.eclipse.jetty.security.ConstraintMapping;
-import org.eclipse.jetty.security.ConstraintSecurityHandler;
-import org.eclipse.jetty.security.DefaultUserIdentity;
-import org.eclipse.jetty.security.ServerAuthException;
-import org.eclipse.jetty.security.UserAuthentication;
-import org.eclipse.jetty.server.Authentication;
-import org.eclipse.jetty.server.Authentication.User;
-import org.eclipse.jetty.server.Handler;
-import org.eclipse.jetty.server.Request;
+import org.eclipse.jetty.security.UserIdentity;
+import org.eclipse.jetty.security.UserPrincipal;
 import org.eclipse.jetty.server.Server;
-import org.eclipse.jetty.server.handler.AbstractHandler;
-import org.eclipse.jetty.server.handler.ContextHandler;
-import org.eclipse.jetty.server.handler.HandlerCollection;
-import org.eclipse.jetty.util.URIUtil;
-import org.eclipse.jetty.util.security.Constraint;
 
 import com.mirth.connect.connectors.http.HttpStaticResource.ResourceType;
 import com.mirth.connect.donkey.model.channel.ConnectorPluginProperties;
@@ -236,8 +236,12 @@ public class HttpReceiver extends SourceConnector implements BinaryContentTypeRe
             server = new Server();
             configuration.configureReceiver(this);
 
-            HandlerCollection handlers = new HandlerCollection();
-            Handler serverHandler = handlers;
+            /*
+             * Jetty 12 ends a request in the first context that matches it, so the static
+             * resources can no longer be separate contexts that pass unmatched requests on. They
+             * are handlers in the main context instead, tried in order before the main handler.
+             */
+            HandlerList handlers = new HandlerList();
 
             // Add handlers for each static resource
             if (getConnectorProperties().getStaticResources() != null) {
@@ -287,27 +291,24 @@ public class HttpReceiver extends SourceConnector implements BinaryContentTypeRe
                 for (List<HttpStaticResource> staticResourcesList : staticResourcesMap.descendingMap().values()) {
                     for (HttpStaticResource staticResource : staticResourcesList) {
                         logger.debug("Adding static resource handler for context path: " + staticResource.getContextPath());
-                        ContextHandler resourceContextHandler = new ContextHandler();
-                        resourceContextHandler.setContextPath(staticResource.getContextPath());
-                        // This allows resources to be requested without a relative context path (e.g. "/")
-                        resourceContextHandler.setAllowNullPathInfo(true);
-                        resourceContextHandler.setHandler(new StaticResourceHandler(staticResource));
-                        handlers.addHandler(resourceContextHandler);
+                        handlers.addHandler(new StaticResourceHandler(staticResource));
                     }
                 }
             }
 
             // Add the main request handler
+            handlers.addHandler(new RequestHandler());
+
             ContextHandler contextHandler = new ContextHandler();
             contextHandler.setContextPath(contextPath);
-            contextHandler.setHandler(new RequestHandler());
-            handlers.addHandler(contextHandler);
 
-            // Wrap the handler collection in a security handler if needed
+            // Wrap the handlers in a security handler if needed
             if (authenticatorProvider != null) {
-                serverHandler = createSecurityHandler(handlers);
+                contextHandler.setHandler(createSecurityHandler(handlers));
+            } else {
+                contextHandler.setHandler(handlers);
             }
-            server.setHandler(serverHandler);
+            server.setHandler(contextHandler.get());
 
             logger.debug("starting HTTP server with address: " + host + ":" + port);
             server.start();
@@ -504,7 +505,8 @@ public class HttpReceiver extends SourceConnector implements BinaryContentTypeRe
                 for (Enumeration<String> en = baseRequest.getHeaders("Accept-Encoding"); en.hasMoreElements();) {
                     String acceptEncoding = en.nextElement();
 
-                    if (acceptEncoding != null && acceptEncoding.contains("gzip")) {
+                    // Header values now arrive as sent; Jetty 9 lower-cased a well-known value such as "GZIP"
+                    if (StringUtils.containsIgnoreCase(acceptEncoding, "gzip")) {
                         gzipResponse = true;
                         break;
                     }
@@ -651,8 +653,15 @@ public class HttpReceiver extends SourceConnector implements BinaryContentTypeRe
         sourceMap.put("localPort", request.getLocalPort());
         sourceMap.put("method", requestMessage.getMethod());
         sourceMap.put("url", requestMessage.getRequestUrl());
+        /*
+         * Jetty 9 gave the whole URL here when the request URI had a scheme, and the path and query
+         * otherwise. It had a scheme on a TLS listener, where Jetty sets it, and when the request
+         * line carried a full URL, as one sent to a proxy does. Jetty 12 fills in the scheme and
+         * host of every request URI, so only the TLS case can still be told apart. A request line
+         * with a full http URL now gives the path and query.
+         */
         HttpURI uri = request.getHttpURI();
-        sourceMap.put("uri", StringUtils.trimToEmpty(uri.isAbsolute() ? uri.toString() : uri.getPathQuery()));
+        sourceMap.put("uri", StringUtils.trimToEmpty(HttpScheme.HTTPS.is(uri.getScheme()) ? uri.toString() : uri.getPathQuery()));
         sourceMap.put("protocol", StringUtils.trimToEmpty(request.getProtocol()));
         sourceMap.put("query", requestMessage.getQueryString());
         sourceMap.put("contextPath", requestMessage.getContextPath());
@@ -666,13 +675,21 @@ public class HttpReceiver extends SourceConnector implements BinaryContentTypeRe
     private class StaticResourceHandler extends AbstractHandler {
 
         private HttpStaticResource staticResource;
+        private String resourcePath;
 
         public StaticResourceHandler(HttpStaticResource staticResource) {
             this.staticResource = staticResource;
+            this.resourcePath = StringUtils.removeEnd(staticResource.getContextPath(), "/");
         }
 
         @Override
         public void handle(String target, Request baseRequest, HttpServletRequest servletRequest, HttpServletResponse servletResponse) throws IOException, ServletException {
+            // Only take requests at or below the resource's path, as its own context did before Jetty 12
+            String requestPath = baseRequest.getHttpURI().getDecodedPath();
+            if (!requestPath.equals(resourcePath) && !requestPath.startsWith(resourcePath + "/")) {
+                return;
+            }
+
             // Only allow GET requests, otherwise pass to the next request handler
             if (!baseRequest.getMethod().equalsIgnoreCase(HttpMethod.GET.asString())) {
                 return;
@@ -728,7 +745,8 @@ public class HttpReceiver extends SourceConnector implements BinaryContentTypeRe
                 List<String> acceptEncodingList = requestMessage.getCaseInsensitiveHeaders().get("Accept-Encoding");
                 if (CollectionUtils.isNotEmpty(acceptEncodingList)) {
                     for (String acceptEncoding : acceptEncodingList) {
-                        if (acceptEncoding != null && acceptEncoding.contains("gzip")) {
+                        // Header values now arrive as sent; Jetty 9 lower-cased a well-known value such as "GZIP"
+                        if (StringUtils.containsIgnoreCase(acceptEncoding, "gzip")) {
                             servletResponse.setHeader(HTTP.CONTENT_ENCODING, "gzip");
                             responseOutputStream = new GZIPOutputStream(responseOutputStream);
                             break;
@@ -906,7 +924,7 @@ public class HttpReceiver extends SourceConnector implements BinaryContentTypeRe
             builder.append(request.getServerName());
 
             // Don't include port 80 if HTTP, or port 443 if HTTPS
-            if ((scheme.equalsIgnoreCase(URIUtil.HTTP) && port != 80) || (scheme.equalsIgnoreCase(URIUtil.HTTPS) && port != 443)) {
+            if ((scheme.equalsIgnoreCase(HttpScheme.HTTP.asString()) && port != 80) || (scheme.equalsIgnoreCase(HttpScheme.HTTPS.asString()) && port != 443)) {
                 builder.append(':');
                 builder.append(port);
             }
@@ -923,16 +941,16 @@ public class HttpReceiver extends SourceConnector implements BinaryContentTypeRe
         final String authMethod;
         switch (authProps.getAuthType()) {
             case BASIC:
-                authMethod = Constraint.__BASIC_AUTH;
+                authMethod = org.eclipse.jetty.ee8.security.Authenticator.BASIC_AUTH;
                 break;
             case DIGEST:
-                authMethod = Constraint.__DIGEST_AUTH;
+                authMethod = org.eclipse.jetty.ee8.security.Authenticator.DIGEST_AUTH;
                 break;
             default:
                 authMethod = "customauth";
         }
 
-        Constraint constraint = new Constraint();
+        ServletConstraint constraint = new ServletConstraint();
         constraint.setName(authMethod);
         constraint.setRoles(new String[] { "user" });
         constraint.setAuthenticate(true);
@@ -942,7 +960,7 @@ public class HttpReceiver extends SourceConnector implements BinaryContentTypeRe
         constraintMapping.setPathSpec("/*");
 
         ConstraintSecurityHandler securityHandler = new ConstraintSecurityHandler();
-        securityHandler.setAuthenticator(new org.eclipse.jetty.security.Authenticator() {
+        securityHandler.setAuthenticator(new org.eclipse.jetty.ee8.security.Authenticator() {
             @Override
             public void setConfiguration(AuthConfiguration configuration) {}
 
@@ -1005,17 +1023,16 @@ public class HttpReceiver extends SourceConnector implements BinaryContentTypeRe
                     switch (result.getStatus()) {
                         case CHALLENGED:
                             response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
-                            return org.eclipse.jetty.server.Authentication.SEND_CONTINUE;
+                            return Authentication.SEND_CONTINUE;
                         case SUCCESS:
                             Principal userPrincipal = new UserPrincipal(StringUtils.trimToEmpty(result.getUsername()), null);
                             Subject subject = new Subject();
                             subject.getPrincipals().add(userPrincipal);
-                            return new UserAuthentication(getAuthMethod(), new DefaultUserIdentity(subject, userPrincipal, new String[] {
-                                    "user" }));
+                            return new UserAuthentication(getAuthMethod(), UserIdentity.from(subject, userPrincipal, "user"));
                         case FAILURE:
                         default:
                             response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
-                            return org.eclipse.jetty.server.Authentication.SEND_FAILURE;
+                            return Authentication.SEND_FAILURE;
                     }
                 } catch (Throwable t) {
                     logger.error("Error in HTTP authentication for " + getConnectorProperties().getName() + " (" + getConnectorProperties().getName() + " \"Source\" on channel " + getChannelId() + ").", t);

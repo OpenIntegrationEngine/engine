@@ -104,11 +104,11 @@ public class DigestAuthenticator extends Authenticator {
              * This splits up the Authorization header into name-value pairs and puts them into the
              * directives map.
              */
-            QuotedStringTokenizer tokenizer = new QuotedStringTokenizer(authHeader, "=, ", true, false);
+            Iterator<String> tokenizer = QuotedStringTokenizer.builder().delimiters("=, ").returnDelimiters().allowSingleQuote().legacy().build().tokenize(authHeader);
             String directive = null;
             String lastToken = null;
-            while (tokenizer.hasMoreTokens()) {
-                String token = tokenizer.nextToken();
+            while (tokenizer.hasNext()) {
+                String token = tokenizer.next();
                 char c;
                 if (token.length() == 1 && ((c = token.charAt(0)) == '=' || c == ',' || c == ' ')) {
                     if (c == '=') {

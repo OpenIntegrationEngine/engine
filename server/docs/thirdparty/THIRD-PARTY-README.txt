@@ -15,8 +15,8 @@ The following are distributed under the terms of the Apache License version 2.0
 	Apache Log4j 2.26.1 [incl. CLI]
 	Apache PDFBox 2.0.24
 	Apache Standard Taglib 1.2.5
-	Apache Tomcat Jasper JSP Engine 8.5.70
-	Apache Tomcat Jasper Expression Language Impl 8.5.70
+	Apache Tomcat Jasper JSP Engine 9.0.124
+	Apache Tomcat Jasper Expression Language Impl 9.0.124
 	Apache Velocity Engine 2.3 [incl. CLI]
 	Apache Velocity Tools 3.1 [incl. CLI]
 	AWS SDK v2 for Java (https://github.com/aws/aws-sdk-java-v2)
@@ -30,7 +30,8 @@ The following are distributed under the terms of the Apache License version 2.0
 	J2ObjC Annotations 1.3 (https://github.com/google/j2objc/)
 	Jackson Project [incl. CLI] (https://github.com/FasterXML/jackson)
 	Java Native Access (JNA) 4.5.2 (https://github.com/java-native-access/jna)
-	Jetty 9.4.57
+	Jetty 12.1.16
+	Jetty Servlet API 4.0.9
 	Joda-Time 2.9.9
 	JSR305 Annotations for Findbugs 3.0.2 (http://findbugs.sourceforge.net/)
 	MyBatis 3.5.19
@@ -123,6 +124,10 @@ Distribution License version 1.1 (see CDDL-1.1.txt):
 	downloaded from:
 	https://github.com/javaee/metro-jax-ws/tree/2.3.0.2/jaxws-ri)
 	
+	Java EE deployment descriptor schemas, as included in Jetty Servlet API 4.0.9
+	(source code can be downloaded from:
+	https://repo1.maven.org/maven2/org/eclipse/jetty/toolchain/jetty-servlet-api/4.0.9/jetty-servlet-api-4.0.9-sources.jar)
+
 	Java Persistence API 1.0 (source code can be downloaded from:
 	https://repo1.maven.org/maven2/javax/persistence/persistence-api/1.0/persistence-api-1.0-sources.jar)
 	
@@ -175,10 +180,7 @@ Distribution License version 1.1 (see CDDL-1.1.txt):
 The following are distributed under the terms of the Common Development and
 Distribution License version 1.0 (see CDDL-1.0.txt):
 
-	Java Servlet API 3.1.0 (source code can be downloaded from:
-	https://repo1.maven.org/maven2/javax/servlet/javax.servlet-api/3.1.0/javax.servlet-api-3.1.0-sources.jar)
-	
-	Jetty Apache JSP Implementation 9.4.57 (source code can be downloaded from:
+	Jetty Apache JSP Implementation 12.1.16 (source code can be downloaded from:
 	http://download.eclipse.org/jetty/)
 
 	Swinglabs Wizard (source code can be downloaded from:
@@ -200,11 +202,16 @@ Distribution License version 1.0 (see CDDL-1.0.txt):
 The following are distributed under the terms of the Eclipse Public License
 version 2.0 (see EPL-2.0.txt):
 
-	Eclipse Compiler For Java 3.19.0 (source code can be downloaded from:
-	https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/3.19.0/ecj-3.19.0-sources.jar)
+	Eclipse Compiler For Java 3.33.0 (source code can be downloaded from:
+	https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/3.33.0/ecj-3.33.0-sources.jar)
 
 	Jakarta Mail API 1.6.8 (source code can be downloaded from:
 	https://github.com/eclipse-ee4j/mail/tree/1.6.8)
+	Also available under GPLv2 with Classpath Exception (see GPLv2+CE.txt).
+
+	Jetty Servlet API 4.0.9, which is under this license and the Apache License
+	version 2.0 (source code can be downloaded from:
+	https://repo1.maven.org/maven2/org/eclipse/jetty/toolchain/jetty-servlet-api/4.0.9/jetty-servlet-api-4.0.9-sources.jar)
 	Also available under GPLv2 with Classpath Exception (see GPLv2+CE.txt).
 
 
@@ -250,14 +257,14 @@ License, Version 1.0 (see OSGi-1.0.txt):
 --------------------------------------------------------------------------------
 
 
-Eclipse Java Development Tools 3.19.0
+Eclipse Java Development Tools 3.33.0
 
 Licensing information for this software can be found in the about.html file
-contained within the org.eclipse.jdt.ecj-3.19.0.jar file.
+contained within the org.eclipse.jdt.ecj-3.33.0.jar file.
 
 Its source code is available at:
 
-	https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/3.19.0/ecj-3.19.0-sources.jar
+	https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/3.33.0/ecj-3.33.0-sources.jar
 
 
 --------------------------------------------------------------------------------

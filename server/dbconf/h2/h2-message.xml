@@ -50,7 +50,7 @@
 		<result property="importId" column="IMPORT_ID" />
 		<result property="processed" column="PROCESSED" />
 	</resultMap>
-	
+
 	<select id="selectMessageForReprocessing" parameterType="map" resultMap="messageContent">
 		SELECT MESSAGE_ID, METADATA_ID, CONTENT_TYPE, CONTENT, DATA_TYPE, IS_ENCRYPTED
 		FROM D_MC${localChannelId}
@@ -95,7 +95,7 @@
 				AND RECEIVED_DATE <![CDATA[ <= ]]> #{endDate}
 			</if>
 			<if test="serverId != null">
-				AND UPPER(SERVER_ID) LIKE '%' || UPPER(#{serverId}) || '%'
+				AND SERVER_ID ILIKE '%' || #{serverId} || '%'
 			</if>
 			<if test="attachment != null and attachment == true">
 				AND EXISTS (SELECT 1 FROM D_MA${localChannelId} MA WHERE MA.MESSAGE_ID = M.ID)
@@ -107,7 +107,14 @@
 		SELECT MESSAGE_ID AS MESSAGE_ID, ID AS METADATA_ID,
 		<choose>
 			<when test="textSearch != null">
-				CASE WHEN UPPER(CONNECTOR_NAME) LIKE '%' || UPPER(#{textSearch}) || '%' THEN TRUE
+				<choose>
+					<when test="textSearchRegex == null || textSearchRegex == false">
+						CASE WHEN CONNECTOR_NAME ILIKE '%' || #{textSearch} || '%' THEN TRUE
+					</when>
+					<otherwise>
+						CASE WHEN CONNECTOR_NAME ~ #{textSearch} THEN TRUE
+					</otherwise>
+				</choose>
 				ELSE FALSE
 				END
 			</when>
@@ -185,66 +192,84 @@
 				AND 
 				
 				<foreach item="column" collection="textSearchMetaDataColumns" open="(" separator=" OR " close=")">
-					UPPER(${column}) LIKE '%' || UPPER(#{textSearch}) || '%'
+					<choose>
+						<when test="textSearchRegex == null || textSearchRegex == false">
+							"${column}" ILIKE '%' || #{textSearch} || '%'
+						</when>
+						<otherwise>
+							"${column}" ~ #{textSearch}
+						</otherwise>
+					</choose>
 				</foreach>
 			</if>
 			
 			<if test="metaDataSearch != null">
 				<foreach item="element" collection="metaDataSearch">
-					AND
+				AND "${element.columnName}"
+				
+				<choose>
+					<when test="element.operator == 'EQUAL'">
+						<choose>
+							<when test="element.ignoreCase">
+								ILIKE
+							</when>
+							<otherwise>
+								<![CDATA[ = ]]>
+							</otherwise>
+						</choose>
+					</when>
+					<when test="element.operator == 'NOT_EQUAL'">
+						<choose>
+							<when test="element.ignoreCase">
+								NOT ILIKE
+							</when>
+							<otherwise>
+								<![CDATA[ != ]]>
+							</otherwise>
+						</choose>
+					</when>
+					<when test="element.operator == 'LESS_THAN'">
+						<![CDATA[ < ]]> 
+					</when>
+					<when test="element.operator == 'LESS_THAN_OR_EQUAL'">
+						<![CDATA[ <= ]]> 
+					</when>
+					<when test="element.operator == 'GREATER_THAN'">
+						<![CDATA[ > ]]> 
+					</when>
+					<when test="element.operator == 'GREATER_THAN_OR_EQUAL'">
+						<![CDATA[ >= ]]> 
+					</when>
+					<when test="element.operator == 'CONTAINS' || element.operator == 'STARTS_WITH' || element.operator == 'ENDS_WITH'">
+						<choose>
+							<when test="element.ignoreCase">
+								ILIKE
+							</when>
+							<otherwise>
+								LIKE
+							</otherwise>
+						</choose>
+					</when>
+					<when test="element.operator == 'DOES_NOT_CONTAIN' || element.operator == 'DOES_NOT_START_WITH' || element.operator == 'DOES_NOT_END_WITH'">
+						<choose>
+							<when test="element.ignoreCase">
+								NOT ILIKE
+							</when>
+							<otherwise>
+								NOT LIKE
+							</otherwise>
+						</choose>
+					</when>
+				</choose>
+				
+				<if test="element.operator == 'CONTAINS' || element.operator == 'DOES_NOT_CONTAIN' || element.operator == 'ENDS_WITH' || element.operator == 'DOES_NOT_END_WITH'">
+					'%' ||
+				</if>
+					#{element.value}
+				<if test="element.operator == 'CONTAINS' || element.operator == 'DOES_NOT_CONTAIN' || element.operator == 'STARTS_WITH' || element.operator == 'DOES_NOT_START_WITH'">
+					|| '%'
+				</if>	
 					
-					<choose>
-						<when test="element.ignoreCase">
-							UPPER(${element.columnName})
-						</when>
-						<otherwise>
-							${element.columnName}
-						</otherwise>
-					</choose>
-					
-					<choose>
-						<when test="element.operator == 'EQUAL'">
-							<![CDATA[ = ]]> 
-						</when>
-						<when test="element.operator == 'NOT_EQUAL'">
-							<![CDATA[ != ]]> 
-						</when>
-						<when test="element.operator == 'LESS_THAN'">
-							<![CDATA[ < ]]> 
-						</when>
-						<when test="element.operator == 'LESS_THAN_OR_EQUAL'">
-							<![CDATA[ <= ]]> 
-						</when>
-						<when test="element.operator == 'GREATER_THAN'">
-							<![CDATA[ > ]]> 
-						</when>
-						<when test="element.operator == 'GREATER_THAN_OR_EQUAL'">
-							<![CDATA[ >= ]]> 
-						</when>
-						<when test="element.operator == 'CONTAINS' || element.operator == 'STARTS_WITH' || element.operator == 'ENDS_WITH'">
-							LIKE
-						</when>
-						<when test="element.operator == 'DOES_NOT_CONTAIN' || element.operator == 'DOES_NOT_START_WITH' || element.operator == 'DOES_NOT_END_WITH'">
-							NOT LIKE
-						</when>
-					</choose>
-					
-					<if test="element.operator == 'CONTAINS' || element.operator == 'DOES_NOT_CONTAIN' || element.operator == 'ENDS_WITH' || element.operator == 'DOES_NOT_END_WITH'">
-						'%' ||
-					</if>
-					
-					<choose>
-						<when test="element.ignoreCase">
-							UPPER(#{element.value})
-						</when>
-						<otherwise>
-							#{element.value}
-						</otherwise>
-					</choose>
-						
-					<if test="element.operator == 'CONTAINS' || element.operator == 'DOES_NOT_CONTAIN' || element.operator == 'STARTS_WITH' || element.operator == 'DOES_NOT_START_WITH'">
-						|| '%'
-					</if>	
 				</foreach>
 			</if>
 		</where>
@@ -269,7 +294,14 @@
 				AND CONTENT_TYPE = #{contentType}
 			</if>
 			<foreach item="content" collection="contents">
-				AND UPPER(CONTENT) LIKE '%' || UPPER(#{content}) || '%'
+				<choose>
+					<when test="textSearchRegex == null || textSearchRegex == false">
+						AND CONTENT ILIKE '%' || #{content} || '%'
+					</when>
+					<otherwise>
+						AND CONTENT ~ #{content}
+					</otherwise>
+				</choose>
 			</foreach>
 		</where>
 	</select>
@@ -314,14 +346,7 @@
 	</select>
 	
 	<select id="selectMessageContent" resultMap="messageContent">
-		SELECT
-			METADATA_ID,
-			MESSAGE_ID,
-			CONTENT_TYPE,
-			CONTENT,
-			DATA_TYPE,
-			ENCRYPTED
-
+		SELECT *
 		FROM D_MC${localChannelId}
 		WHERE MESSAGE_ID = #{messageId}
 		AND METADATA_ID IN
@@ -338,10 +363,11 @@
 	
 	
 	
-	<!-- Data Pruner/Archiver -->
+	<!-- Data Pruner -->
 	
 	<delete id="pruneMessages" parameterType="map">
-		DELETE FROM D_M${localChannelId}
+		DELETE FROM D_M${localChannelId} M
+		
 		<where>
 			<if test="includeMessageList != null">
 				ID IN (${includeMessageList})
@@ -357,23 +383,13 @@
 		</where>
 	</delete>
 	
-	<delete id="pruneConnectorMessages" parameterType="map">
-		DELETE FROM D_MM${localChannelId}
-		<include refid="pruneWhere" />
-	</delete>
-
 	<delete id="pruneMessageContent" parameterType="map">
-		DELETE FROM D_MC${localChannelId}
-		<include refid="pruneWhere" />
-	</delete>
-	
-	<delete id="pruneCustomMetaData" parameterType="map">
-		DELETE FROM D_MCM${localChannelId}
+		DELETE FROM D_MC${localChannelId} M
 		<include refid="pruneWhere" />
 	</delete>
 	
 	<delete id="pruneAttachments" parameterType="map">
-		DELETE FROM D_MA${localChannelId}
+		DELETE FROM D_MA${localChannelId} M
 		<include refid="pruneWhere" />
 	</delete>
 	
@@ -392,12 +408,12 @@
 			</if>
 		</where>
 	</sql>
-	
+
 	<select id="getMessagesToPrune" parameterType="map" resultMap="pruner-message-map">
 		SELECT
 			M.ID,
 			MM.RECEIVED_DATE AS MM_RECEIVED_DATE
-			
+
 		FROM D_M${localChannelId} M
 		JOIN D_MM${localChannelId} MM ON MM.MESSAGE_ID = M.ID AND MM.ID = 0
 		
@@ -407,7 +423,7 @@
 				#{status}
 			</foreach>
 		</if>
-		
+	
 		WHERE MM.RECEIVED_DATE <![CDATA[ < ]]> #{dateThreshold}
 		
 		<if test="maxMessageId != null">
@@ -427,9 +443,9 @@
 		</if>
 		
 		ORDER BY M.ID
-		
+
 		<if test="limit != null">
-			FETCH FIRST ${limit} ROWS ONLY
+			LIMIT #{limit}
 		</if>
 	</select>
 	

@@ -94,7 +94,7 @@ public abstract class ConfigurationController extends Controller {
     public abstract Digester getDigester();
 
     /**
-     * Returns the database type (ex. derby)
+     * Returns the database type (ex. h2)
      * 
      * @return the database type
      */

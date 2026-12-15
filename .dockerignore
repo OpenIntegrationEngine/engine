@@ -180,7 +180,6 @@ server/logs
 server/classes
 server/setup
 server/bin
-server/derby.log
 server/dist
 server/.settings
 server/build

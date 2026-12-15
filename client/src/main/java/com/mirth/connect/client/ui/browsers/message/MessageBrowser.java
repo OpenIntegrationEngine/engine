@@ -272,7 +272,7 @@ public class MessageBrowser extends javax.swing.JPanel {
             }
         });
 
-        if (!Arrays.asList("postgres", "oracle", "mysql").contains(PlatformUI.SERVER_DATABASE)) {
+        if (!Arrays.asList("postgres", "oracle", "mysql", "h2").contains(PlatformUI.SERVER_DATABASE)) {
             regexTextSearchCheckBox.setEnabled(false);
         }
 

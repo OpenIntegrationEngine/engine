@@ -33,15 +33,15 @@
 	</select>
    <insert id='insertDebugUsageStatistics' parameterType='java.util.Map'>
 		INSERT INTO 
-		DEBUGGER_USAGE(SERVER_ID,
-			DUPP_COUNT,
-		    ATTACH_BATCH_COUNT,
-		    SOURCE_CONNECTOR_COUNT,
-		    SOURCE_FILTER_TRANS_COUNT,
-		    DESTINATION_FILTER_TRANS_COUNT,
-		    DESTINATION_CONNECTOR_COUNT,
-		    RESPONSE_COUNT,
-		    INVOCATION_COUNT)
+		DEBUGGER_USAGE(server_id,
+			dupp_count,
+		    attach_batch_count,
+		    source_connector_count,
+		    source_filter_trans_count,
+		    destination_filter_trans_count,
+		    destination_connector_count,
+		    response_count,
+		    invocation_count)
 		VALUES (#{serverId,jdbcType=VARCHAR},
 		    #{duppCount, jdbcType=INTEGER},
 		    #{attachBatchCount, jdbcType=INTEGER},
@@ -55,14 +55,14 @@
 
    <update id='updateDebugUsageStatistics' parameterType='java.util.Map'>
 	   	UPDATE DEBUGGER_USAGE
-	   	SET DUPP_COUNT = DUPP_COUNT + #{duppCount, jdbcType=INTEGER},
-		    ATTACH_BATCH_COUNT = ATTACH_BATCH_COUNT + #{attachBatchCount, jdbcType=INTEGER},
-		    SOURCE_CONNECTOR_COUNT = SOURCE_CONNECTOR_COUNT + #{sourceConnectorCount, jdbcType=INTEGER},
-		    SOURCE_FILTER_TRANS_COUNT = SOURCE_FILTER_TRANS_COUNT + #{sourceFilterTransCount, jdbcType=INTEGER},
-		    DESTINATION_FILTER_TRANS_COUNT = DESTINATION_FILTER_TRANS_COUNT + #{destinationFilterTransCount, jdbcType=INTEGER},
-		    DESTINATION_CONNECTOR_COUNT = DESTINATION_CONNECTOR_COUNT + #{destinationConnectorCount, jdbcType=INTEGER},
-		    RESPONSE_COUNT = RESPONSE_COUNT + #{responseCount, jdbcType=INTEGER},
-		    INVOCATION_COUNT = INVOCATION_COUNT + #{invocationCount, jdbcType=INTEGER}
+	   	SET dupp_count = dupp_count + #{duppCount, jdbcType=INTEGER},
+		    attach_batch_count = attach_batch_count + #{attachBatchCount, jdbcType=INTEGER},
+		    source_connector_count = source_connector_count + #{sourceConnectorCount, jdbcType=INTEGER},
+		    source_filter_trans_count = source_filter_trans_count + #{sourceFilterTransCount, jdbcType=INTEGER},
+		    destination_filter_trans_count = destination_filter_trans_count + #{destinationFilterTransCount, jdbcType=INTEGER},
+		    destination_connector_count = destination_connector_count + #{destinationConnectorCount, jdbcType=INTEGER},
+		    response_count = response_count + #{responseCount, jdbcType=INTEGER},
+		    invocation_count = invocation_count + #{invocationCount, jdbcType=INTEGER}
 		WHERE SERVER_ID = #{serverId}
 	</update>
 	

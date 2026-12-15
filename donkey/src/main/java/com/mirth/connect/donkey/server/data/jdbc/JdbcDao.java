@@ -2686,9 +2686,9 @@ public class JdbcDao implements DonkeyDao {
     }
 
     /**
-     * When using Derby, we manually cascade the deletion of records from dependent tables rather
-     * than relying on ON DELETE CASCADE behavior. Derby uses a table-level lock when cascading
-     * deletes, which hinders concurrency and can increase the risk of deadlocks.
+     * Empties one of the channel's dependent tables before all of its messages are deleted, with the
+     * statement of the given id if the database's query file defines one. Some query files define
+     * these as TRUNCATE TABLE (see the optional cascade statements in default.xml).
      */
     private void cascadeMessageDelete(String queryId, String channelId) throws SQLException {
         try (PreparedStatement statement = prepareStatement(queryId, channelId)) {
@@ -2700,9 +2700,9 @@ public class JdbcDao implements DonkeyDao {
     }
 
     /**
-     * When using Derby, we manually cascade the deletion of records from dependent tables rather
-     * than relying on ON DELETE CASCADE behavior. Derby uses a table-level lock when cascading
-     * deletes, which hinders concurrency and can increase the risk of deadlocks.
+     * Deletes one message's rows from a dependent table before the message itself, with the statement
+     * of the given id if the database's query file defines one. default.xml offers these for a
+     * database that does not use ON DELETE CASCADE; no query file here defines them.
      */
     private void cascadeMessageDelete(String queryId, long messageId, String channelId) throws SQLException {
         try (PreparedStatement statement = prepareStatement(queryId, channelId)) {
@@ -2715,9 +2715,9 @@ public class JdbcDao implements DonkeyDao {
     }
 
     /**
-     * When using Derby, we manually cascade the deletion of records from dependent tables rather
-     * than relying on ON DELETE CASCADE behavior. Derby uses a table-level lock when cascading
-     * deletes, which hinders concurrency and can increase the risk of deadlocks.
+     * Deletes the rows of some of a message's connector messages from a dependent table, the same way
+     * as {@link #cascadeMessageDelete(String, long, String)}. No query file here defines these
+     * statements either.
      */
     private void cascadeMessageDelete(String queryId, long messageId, Map<String, Object> values) throws SQLException {
         String query = querySource.getQuery(queryId, values);

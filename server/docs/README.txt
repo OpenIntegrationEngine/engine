@@ -7,7 +7,8 @@ Contents
 2. Installation and Upgrade
 3. Starting Mirth Connect
 4. Running Mirth Connect in Java 9 or greater
-5. More Information
+5. The Embedded H2 Database
+6. More Information
 
 1. General Information
 ==================================================
@@ -26,7 +27,7 @@ An optional Mirth Connect Command Line Interface can be installed, allowing you 
 
 After the installation, the Mirth Connect directory layout will look as follows:
 
-/appdata/mirthdb: The embedded database (Do NOT delete if you specify Derby as your database). This will be created when the Mirth Connect Server is started. The path for appdata is defined by the dir.appdata property in mirth.properties.
+/appdata/mirthdb.mv.db: The embedded H2 database (Do NOT delete if you specify H2 as your database). This will be created when the Mirth Connect Server is started. The path for appdata is defined by the dir.appdata property in mirth.properties.
 /cli-lib: Libraries for the Mirth Connect Command Line Interface (if installed)
 /client-lib: Libraries for the Mirth Connect Administrator
 /conf: Configuration files
@@ -68,7 +69,34 @@ As of version 4.4, these options will be automatically included in the Java comm
 If you are running Mirth Connect manually with your own Java command string, and you are using Java 9+, then make sure to include the options from /docs/mcservice-java9+.vmoptions.
 
 
-5. More Information
+5. The Embedded H2 Database
+==================================================
+
+New installations keep their data in an embedded H2 database, appdata/mirthdb.mv.db. It is for development and evaluation. For production and for load testing, use PostgreSQL, MySQL, Oracle or SQL Server, set with the database and database.url properties in conf/mirth.properties.
+
+Earlier versions used an embedded Derby database, which this version does not open: the server stops with a message that says what to do. To move an installation off Derby, use Backup Config on the old version and Restore Config on this one. A backup does not carry users, message history or events.
+
+Message search on H2 works as it does on PostgreSQL:
+- In a text search, a backslash escapes the character after it. To find a backslash, type two: search for ^~\\& to find ^~\&, or C:\\temp to find C:\temp.
+- A regular expression search uses Java regular expression syntax.
+
+If the server is killed or crashes while it deploys a channel whose custom metadata columns changed, H2 can leave that channel's metadata table under a temporary name (h2database/h2database#4477). The server still starts and the channel runs, but messages received before the crash show no custom metadata. To check, stop the server and open the database from the installation directory with H2's Shell, using the database.username and database.password from conf/mirth.properties (both blank by default):
+
+    java -cp "server-lib/database/*" org.h2.tools.Shell -url jdbc:h2:file:./appdata/mirthdb -user "" -password ""
+
+Then list the temporary tables:
+
+    SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME LIKE '%\_COPY\_%';
+
+A table such as D_MCM1_COPY_3_0 belongs to the channel whose metadata table is D_MCM1. If that channel's older messages still show their custom metadata, the table is left over and can be dropped. If they don't, copy its rows back first, naming the columns both tables have, then drop it:
+
+    INSERT INTO D_MCM1 (METADATA_ID, MESSAGE_ID, SOURCE, TYPE) SELECT METADATA_ID, MESSAGE_ID, SOURCE, TYPE FROM D_MCM1_COPY_3_0;
+    DROP TABLE D_MCM1_COPY_3_0;
+
+If D_MCM1 itself is missing, start and stop the server once first: it creates an empty one.
+
+
+6. More Information
 ==================================================
 
 You can find the latest Mirth Connect release information, documentation, and more at: https://www.nextgen.com/products-and-services/integration-engine

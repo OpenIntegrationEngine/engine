@@ -52,10 +52,8 @@ public class ServerMigrator extends Migrator {
     private static final int GENERATED_PASSWORD_LENGTH = 20;
 
     /** What both Derby refusals tell the administrator. */
-    static final String MOVE_OFF_DERBY = "Derby is no longer supported. To keep this server's configuration, "
-            + "start the previous OIE version, save the configuration with Backup Config in the Administrator, "
-            + "start this version with an empty database, and use Restore Config. Users, message history and "
-            + "events are not part of a backup.";
+    static final String MOVE_OFF_DERBY = "Derby is no longer supported. Convert the Derby database to H2 with the "
+            + "tool in tools/derby-to-h2; docs/README.txt, section 5, has the steps.";
 
     private Logger logger = LogManager.getLogger(getClass());
 

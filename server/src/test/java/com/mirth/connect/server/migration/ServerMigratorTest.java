@@ -88,7 +88,7 @@ public class ServerMigratorTest {
     public void testDerbyDatabaseTypeIsRefused() throws Exception {
         MigrationException e = assertThrows(MigrationException.class, () -> ServerMigrator.checkSupportedDatabase("derby"));
 
-        assertTrue(e.getMessage(), e.getMessage().contains("Backup Config"));
+        assertTrue(e.getMessage(), e.getMessage().contains("tools/derby-to-h2"));
         ServerMigrator.checkSupportedDatabase("h2");
         ServerMigrator.checkSupportedDatabase("postgres");
     }

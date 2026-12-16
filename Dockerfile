@@ -51,6 +51,7 @@ COPY --from=builder /app/client/build/test-results /app/client/build/test-result
 COPY --from=builder /app/command/build/test-results /app/command/build/test-results/
 COPY --from=builder /app/donkey/build/test-results /app/donkey/build/test-results/
 COPY --from=builder /app/server/build/test-results /app/server/build/test-results/
+COPY --from=builder /app/tools/derby-to-h2/build/test-results /app/tools/derby-to-h2/build/test-results/
 
 # Stage 1d: Smoke Test Harness
 FROM eclipse-temurin:21.0.12_8-jre-noble AS smoketest-harness

@@ -9,6 +9,7 @@ The following are distributed under the terms of the Apache License version 2.0
 
 	Amazon Ion Java (https://github.com/amzn/ion-java)
 	Apache Commons [incl. CLI]
+	Apache Derby 10.10.2.0 (only in tools/derby-to-h2, which converts Derby databases to H2)
 	Apache Geronimo (only components needed for the JMS API)
 	Apache HttpComponents 4.x [incl. CLI]
 	Apache Log4j 2.26.1 [incl. CLI]

@@ -56,6 +56,13 @@
       ],
       "allowedVersions": "!/^2\\.5\\.25[0-2]$/",
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "tools/derby-to-h2 opens the Derby databases of OIE 4.5.2 to 4.7.0 with Derby 10.10.2.0, the version those releases shipped, so it reads them as their servers did. Derby gets no updates; the pull request that added the tool lists Derby's CVEs and why none of them reaches it",
+      "matchPackageNames": [
+        "org.apache.derby:derby"
+      ],
+      "enabled": false
     }
   ]
 }

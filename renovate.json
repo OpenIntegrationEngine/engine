@@ -63,6 +63,13 @@
         "org.apache.derby:derby"
       ],
       "enabled": false
+    },
+    {
+      "description": "ci/configurations/ubuntu-temurin21-h2-from-derby.compose.yml makes its Derby database with OIE 4.5.2, the oldest version tools/derby-to-h2 converts; a newer image would test a newer source, and one without Derby would test nothing",
+      "matchPackageNames": [
+        "openintegrationengine/engine"
+      ],
+      "enabled": false
     }
   ]
 }

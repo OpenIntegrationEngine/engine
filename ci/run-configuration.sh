@@ -32,9 +32,12 @@ trap cleanup EXIT
 
 echo "==> $OIE_CONFIGURATION: starting stack (image $OIE_IMAGE)"
 if ! "${compose[@]}" up -d --wait oie; then
-    "${compose[@]}" logs --no-color oie >&2 || true
+    # Every service's log: a configuration can run one-shot services before oie starts.
+    "${compose[@]}" logs --no-color >&2 || true
     exit 1
 fi
 
 echo "==> $OIE_CONFIGURATION: running the harness"
-"${compose[@]}" run --rm harness
+# The stack is up and healthy. Without --no-deps, run would start a configuration's
+# one-shot services, the ones that ran before oie, a second time.
+"${compose[@]}" run --rm --no-deps harness

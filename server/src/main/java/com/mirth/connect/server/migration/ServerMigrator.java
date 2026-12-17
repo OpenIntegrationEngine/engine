@@ -9,6 +9,7 @@
 
 package com.mirth.connect.server.migration;
 
+import java.io.File;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -49,6 +50,10 @@ public class ServerMigrator extends Migrator {
     private static final String INITIAL_ADMIN_USERNAME = "admin";
     private static final String INITIAL_ADMIN_PASSWORD_PROPERTY = "server.initialadminpassword";
     private static final int GENERATED_PASSWORD_LENGTH = 20;
+
+    /** What both Derby refusals tell the administrator. */
+    static final String MOVE_OFF_DERBY = "Derby is no longer supported. Convert the Derby database to H2 with the "
+            + "tool in tools/derby-to-h2; docs/README.txt, section 5, has the steps.";
 
     private Logger logger = LogManager.getLogger(getClass());
 
@@ -259,11 +264,41 @@ public class ServerMigrator extends Migrator {
     private void initDatabase(Connection connection) throws MigrationException {
         // If missing this table we can assume that they don't have the schema installed
         if (!DatabaseUtil.tableExists(connection, "CONFIGURATION")) {
+            if ("h2".equals(getDatabaseType())) {
+                checkNoDerbyDatabase(new File(ControllerFactory.getFactory().createConfigurationController().getApplicationDataDir()));
+            }
+
             executeScript("/" + getDatabaseType() + "/" + getDatabaseType() + "-database.sql");
 
             initializeAdminPassword();
 
             updateVersion(Version.getLatest());
+        }
+    }
+
+    /**
+     * Refuses the Derby database type. A server upgraded with its old mirth.properties stops here with
+     * instructions; without the check it would fail to load the Derby driver, which is gone.
+     */
+    public static void checkSupportedDatabase(String databaseType) throws MigrationException {
+        if ("derby".equals(databaseType)) {
+            throw new MigrationException("mirth.properties sets database = derby. " + MOVE_OFF_DERBY);
+        }
+    }
+
+    /**
+     * Refuses to create a schema in a new H2 database while a Derby database sits in the application
+     * data directory. That is what a Docker upgrade looks like: the new image brings an H2
+     * mirth.properties, and the volume still has the Derby data. Starting would show an empty
+     * server with a new admin password.
+     */
+    static void checkNoDerbyDatabase(File appDataDir) throws MigrationException {
+        File derbyDatabase = new File(appDataDir, "mirthdb");
+
+        if (new File(derbyDatabase, "service.properties").isFile()) {
+            throw new MigrationException("Found a Derby database in " + derbyDatabase.getAbsolutePath()
+                    + " and an H2 database with no schema, so no new, empty database was set up. " + MOVE_OFF_DERBY
+                    + " To start with an empty database instead, move " + derbyDatabase.getAbsolutePath() + " elsewhere.");
         }
     }
 

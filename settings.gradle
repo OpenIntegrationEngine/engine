@@ -6,3 +6,6 @@ include 'client'
 include 'command'
 include 'generator'
 include 'smoketest'
+include 'derby-to-h2'
+
+project(':derby-to-h2').projectDir = file('tools/derby-to-h2')

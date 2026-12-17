@@ -536,7 +536,7 @@ def stageSetup = tasks.register('stageSetup') {
     dependsOn syncDonkeyLibs, createServerExtensions, userApiJavadoc,
               ':client:assemble', ':client:prepareClientLibs', ':client:writeArtifactInventory',
               ':command:cliJar', ':command:cliLauncherJar', ':command:prepareCliLibs',
-              ':command:writeArtifactInventory'
+              ':command:writeArtifactInventory', ':derby-to-h2:jar'
     outputs.upToDateWhen { false }
     doLast {
         project.delete('setup/appdata')
@@ -643,6 +643,11 @@ def stageSetup = tasks.register('stageSetup') {
         copy {
             from rootProject.file('command/build/mirth-cli-launcher.jar')
             into 'setup'
+        }
+        // The Derby-to-H2 tool, one jar with everything it needs (see tools/derby-to-h2/build.gradle).
+        sync { s ->
+            s.into 'setup/tools/derby-to-h2'
+            s.from rootProject.file('tools/derby-to-h2/build/derby-to-h2.jar')
         }
     }
 }
@@ -911,26 +916,8 @@ test {
 }
 
 // ---------------------------------------------------------------------
-// Development helpers (dev-run, dev-launcher, create-derby-db)
+// Development helpers (dev-run, dev-launcher)
 // ---------------------------------------------------------------------
-
-tasks.register('createDerbyDb', JavaExec) {
-    description = 'Recreates the embedded Derby database (mirrors create-derby-db).'
-    mainClass = 'com.mirth.connect.server.tools.ScriptRunner'
-    workingDir = projectDir
-    // staged server-lib reproduces the historical lib layout
-    classpath = files('setup/server-lib/mirth-server.jar', sourceSets.main.output, 'setup/conf') +
-            fileTree('setup/server-lib') {
-                include 'log4j/log4j-api-*.jar'
-                include 'log4j/log4j-core-*.jar'
-                include 'database/derby-1*.jar'
-                include 'database/derbytools-*.jar'
-                include 'commons/commons-io-*.jar'
-            }
-    args 'dbconf/derby/derby-database.sql'
-    dependsOn serverJar, stageSetup
-    doFirst { delete 'mirthdb' }
-}
 
 // JDK module flags for running the server come from the same file the
 // production launcher uses, one source of truth.

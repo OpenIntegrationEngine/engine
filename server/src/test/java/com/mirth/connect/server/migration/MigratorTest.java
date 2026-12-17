@@ -30,7 +30,7 @@ public class MigratorTest {
 
     @Test
     public void quoteColumnLeavesOtherDatabasesUnquoted() {
-        for (String databaseType : new String[] { "derby", "postgres", "oracle", "sqlserver", null }) {
+        for (String databaseType : new String[] { "h2", "postgres", "oracle", "sqlserver", null }) {
             assertEquals(databaseType, "LIBRARY", migratorFor(databaseType).quoteColumn("LIBRARY"));
         }
     }

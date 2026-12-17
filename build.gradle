@@ -302,7 +302,7 @@ tasks.register('build') {
     dependsOn ':donkey:assemble', ':command:assemble', ':server:createSetup',
             copyFinalArtifactsBack, 'verifyVendoredParity'
     if (!rootProject.disableTests) {
-        dependsOn ':donkey:test', ':server:test', ':client:test', ':command:test'
+        dependsOn ':donkey:test', ':server:test', ':client:test', ':command:test', ':derby-to-h2:test'
     }
 }
 
@@ -315,13 +315,13 @@ tasks.register('dist') {
 tasks.register('test') {
     group = 'verification'
     description = 'Runs the unit tests of every module (pass -Pcoverage=true for JaCoCo).'
-    dependsOn ':donkey:test', ':server:test', ':client:test', ':command:test'
+    dependsOn ':donkey:test', ':server:test', ':client:test', ':command:test', ':derby-to-h2:test'
 }
 
 tasks.register('clean') {
     group = 'build'
     description = 'Cleans every module.'
-    dependsOn ':donkey:clean', ':server:clean', ':client:clean', ':command:clean', ':generator:clean'
+    dependsOn ':donkey:clean', ':server:clean', ':client:clean', ':command:clean', ':generator:clean', ':derby-to-h2:clean'
 }
 
 // Aggregate: the per-project checks resolve each configuration in its

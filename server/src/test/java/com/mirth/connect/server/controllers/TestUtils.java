@@ -545,7 +545,7 @@ public class TestUtils {
         String database = (String) Donkey.getInstance().getConfiguration().getDonkeyProperties().get("database");
         Long maxId = null;
 
-        if (database.equals("derby") || database.equals("mysql") || database.equals("sqlserver")) {
+        if (database.equals("mysql") || database.equals("sqlserver")) {
             Statement statement = null;
             ResultSet result = null;
 

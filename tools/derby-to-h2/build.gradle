@@ -1,0 +1,145 @@
+// Command-line tool that copies an embedded Derby database from OIE 4.5.2, 4.6.0 or
+// 4.7.0 into a new embedded H2 database. It is built as one jar that needs nothing but
+// Java 17 or later, so it can run before the new version is installed, or on another
+// computer. The jar carries the H2 schema and Donkey's statement files of the release
+// it is built with, and the few engine classes that read them, so the H2 tables it
+// creates are the ones that release's engine defines.
+
+// The engine jars the tool takes classes and files from: where the build makes each one
+// (by its own task, not :server:createSetup, which stages this project's jar).
+def mirthServerJar = rootProject.file('server/setup/server-lib/mirth-server.jar')
+def clientCoreJar = rootProject.file('server/setup/server-lib/mirth-client-core.jar')
+def dbconfJar = rootProject.file('server/setup/server-lib/mirth-dbconf.jar')
+def donkeyServerJar = rootProject.file('donkey/setup/donkey-server.jar')
+def engineJars = files([mirthServerJar, clientCoreJar, dbconfJar, donkeyServerJar]) {
+    builtBy ':server:serverJar', ':server:clientCoreJar', ':server:dbconfJar', ':donkey:donkeyServerJar'
+}
+
+// What the jar takes from those engine jars: the classes the tool uses and every engine class
+// they use (jdeps -verbose:class -filter:none lists them), and the release's H2 schema and
+// Donkey's statement files. StandaloneJarTest fails if one is missing.
+def engineEntries = [
+        (mirthServerJar) : ['com/mirth/connect/server/migration/Migrator.class',
+                            'com/mirth/connect/server/migration/ResourceUtil.class'],
+        (clientCoreJar)  : ['com/mirth/connect/client/core/Version.class',
+                            'com/mirth/connect/model/util/MigrationException.class'],
+        (donkeyServerJar): ['com/mirth/connect/donkey/server/data/jdbc/QuerySource.class',
+                            'com/mirth/connect/donkey/server/data/jdbc/XmlQuerySource.class',
+                            'com/mirth/connect/donkey/server/data/jdbc/XmlQuerySource$XmlQuerySourceException.class',
+                            'com/mirth/connect/donkey/util/ResourceUtil.class', 'default.xml', 'h2.xml'],
+        (dbconfJar)      : ['h2/h2-database.sql', 'h2/h2-create-startup-lock-table.sql']]
+
+configurations {
+    // Libraries bundled into the tool's jar. They are not staged as separate files, so
+    // they stay out of runtimeClasspath (and so out of the distribution placement checks).
+    bundled { transitive = false }
+    testRuntimeOnly.extendsFrom bundled
+}
+
+dependencies {
+    bundled libs.derby
+    bundled libs.h2
+    bundled libs.commons.dbutils
+    bundled libs.commons.io
+    bundled libs.commons.lang3
+    bundled libs.log4j.api
+    bundled libs.log4j.core
+    compileOnly engineJars
+    // DerbySource reads column types through Derby's public TypeDescriptor.
+    compileOnly libs.derby
+    testImplementation engineJars
+    testImplementation libs.junit
+    testImplementation libs.hamcrest
+    // MigrationGuardTest reflects on ServerMigrator, whose method signatures use this.
+    testRuntimeOnly libs.commons.configuration2
+}
+
+// What the bundled jars hold under the same name: the service files (Derby and H2 both
+// register a java.sql.Driver) are merged, and each jar's license files keep their own folder.
+def prepareBundle = tasks.register('prepareBundle') {
+    def jars = configurations.bundled
+    def outputDir = layout.buildDirectory.dir('bundle')
+    inputs.files(jars)
+    outputs.dir(outputDir)
+    doLast {
+        def out = outputDir.get().asFile
+        project.delete(out)
+        def services = new TreeMap<String, LinkedHashSet<String>>()
+        jars.files.sort { it.name }.each { jar ->
+            def folder = jar.name - '.jar'
+            project.zipTree(jar).visit { entry ->
+                if (entry.directory) {
+                    return
+                }
+                def path = entry.relativePath.pathString
+                if (path.startsWith('META-INF/services/')) {
+                    services.computeIfAbsent(path) { new LinkedHashSet<String>() }
+                            .addAll(entry.file.readLines('UTF-8').collect { it.trim() }.findAll { it && !it.startsWith('#') })
+                } else if (path ==~ /META-INF\/(LICENSE|NOTICE|DEPENDENCIES)[^\/]*/) {
+                    def target = new File(out, "META-INF/third-party/${folder}/${entry.name}")
+                    target.parentFile.mkdirs()
+                    target.bytes = entry.file.bytes
+                }
+            }
+        }
+        services.remove('META-INF/services/javax.annotation.processing.Processor')
+        services.each { path, lines ->
+            def target = new File(out, path)
+            target.parentFile.mkdirs()
+            target.setText(lines.join('\n') + '\n', 'UTF-8')
+        }
+    }
+}
+
+def toolJar = tasks.named('jar', Jar) {
+    archiveFileName = 'derby-to-h2.jar'
+    destinationDirectory = layout.buildDirectory
+    // An entry that two sources both provide fails the build instead of one silently
+    // replacing the other.
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    manifest {
+        attributes('Main-Class': 'org.openintegrationengine.tools.derbytoh2.DerbyToH2',
+                'Implementation-Title': 'derby-to-h2',
+                'Implementation-Version': project.version,
+                // Most of the bundled libraries are multi-release jars.
+                'Multi-Release': 'true')
+    }
+
+    def jars = configurations.bundled
+    inputs.files(jars)
+    from({ jars.files.sort { it.name }.collect { zipTree(it) } }) {
+        exclude 'META-INF/MANIFEST.MF', 'META-INF/services/**', 'META-INF/LICENSE*', 'META-INF/NOTICE*',
+                'META-INF/DEPENDENCIES', 'module-info.class', 'META-INF/versions/*/module-info.class'
+    }
+    from(prepareBundle)
+
+    engineEntries.each { jar, entries ->
+        from(zipTree(jar)) { include entries }
+    }
+    inputs.files(engineJars)
+    // Gradle doesn't count the include patterns on an archive as inputs; without this, a change
+    // to the list leaves the jar up to date.
+    inputs.property('engineEntries', engineEntries.collectEntries { jar, entries -> [(jar.name): entries] })
+    dependsOn engineJars
+
+    from(rootProject.file('LICENSE')) { into 'META-INF' }
+    from(rootProject.file('server/docs/thirdparty')) {
+        include 'APACHE-LICENSE-2.0.txt', 'MPL-2.0.txt', 'EPL-1.0.txt'
+        into 'META-INF/third-party'
+    }
+}
+
+tasks.named('test', Test) {
+    // ShippedSettingsTest compares the tool's H2 settings with the shipped ones.
+    def shippedProperties = rootProject.file('server/conf/mirth.properties')
+    inputs.file(shippedProperties)
+    systemProperty 'oie.shippedMirthProperties', shippedProperties.absolutePath
+
+    // StandaloneJarTest runs the built jar with nothing else on the class path.
+    dependsOn toolJar
+    inputs.file(toolJar.flatMap { it.archiveFile })
+    doFirst {
+        systemProperty 'oie.toolJar', toolJar.get().archiveFile.get().asFile.absolutePath
+        systemProperty 'oie.version', project.version.toString()
+    }
+}

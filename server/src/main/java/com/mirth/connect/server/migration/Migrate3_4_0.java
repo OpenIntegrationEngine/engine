@@ -42,7 +42,7 @@ public class Migrate3_4_0 extends Migrator implements ConfigurationMigrator {
     @Override
     public void updateConfiguration(PropertiesConfiguration configuration) {
         if (StringUtils.containsIgnoreCase(configuration.getLayout().getComment("database"), "sqlserver2000")) {
-            configuration.getLayout().setComment("database", "options: derby, mysql, postgres, oracle, sqlserver");
+            configuration.getLayout().setComment("database", "options: h2, mysql, postgres, oracle, sqlserver");
         }
     }
 }

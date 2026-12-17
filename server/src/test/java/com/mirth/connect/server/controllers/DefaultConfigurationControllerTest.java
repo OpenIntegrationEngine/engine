@@ -41,6 +41,7 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 
+import org.apache.commons.configuration2.PropertiesConfiguration;
 import org.apache.commons.io.FileUtils;
 import org.junit.After;
 import org.junit.AfterClass;
@@ -50,6 +51,7 @@ import org.mockito.invocation.Invocation;
 import org.xml.sax.SAXParseException;
 
 import com.mirth.connect.client.core.ControllerException;
+import com.mirth.connect.client.core.PropertiesConfigurationUtil;
 import com.mirth.connect.donkey.testing.StaticOverride;
 import com.mirth.connect.model.DriverInfo;
 import com.mirth.connect.model.converters.ObjectXMLSerializer;
@@ -79,6 +81,20 @@ public class DefaultConfigurationControllerTest {
     @After
     public void resetConfigurationMapLocation() {
         DefaultConfigurationController.mirthConfig.clearProperty(DefaultConfigurationController.CONFIGURATION_MAP_LOCATION);
+    }
+
+    /** H2 refuses a database path that is implicitly relative to the working directory. */
+    @Test
+    public void getDatabaseProperties_AbsoluteAppDataDirInDatabaseUrl() {
+        PropertiesConfiguration mirthConfig = PropertiesConfigurationUtil.create();
+        mirthConfig.setProperty("dir.appdata", "appdata");
+        mirthConfig.setProperty("database.url", "jdbc:h2:file:${dir.appdata}/mirthdb;DB_CLOSE_ON_EXIT=FALSE");
+
+        Properties properties = DefaultConfigurationController.getDatabaseProperties(mirthConfig, "/opt/oie/appdata");
+
+        assertEquals("jdbc:h2:file:/opt/oie/appdata/mirthdb;DB_CLOSE_ON_EXIT=FALSE", properties.getProperty("database.url"));
+        // The server's own configuration keeps the relative value.
+        assertEquals("appdata", mirthConfig.getString("dir.appdata"));
     }
 
     @Test

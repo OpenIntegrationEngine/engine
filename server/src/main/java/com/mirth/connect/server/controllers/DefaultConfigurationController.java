@@ -1319,10 +1319,23 @@ public class DefaultConfigurationController extends ConfigurationController {
         return builder.toString();
     }
 
+    /**
+     * The properties the database settings are built from. ${dir.appdata} in a database URL resolves
+     * to the absolute application data directory, which is where the relative value in
+     * mirth.properties points, because H2 refuses a file path that is implicitly relative to the
+     * working directory. The server's own configuration keeps its value.
+     */
+    static Properties getDatabaseProperties(PropertiesConfiguration mirthConfig, String appDataDir) {
+        PropertiesConfiguration config = PropertiesConfigurationUtil.create();
+        config.copy(mirthConfig);
+        config.setProperty(PROPERTY_APP_DATA_DIR, appDataDir);
+        return ConfigurationConverter.getProperties(config);
+    }
+
     @Override
     public void initializeDatabaseSettings() {
         try {
-            databaseConfig = new DatabaseSettings(ConfigurationConverter.getProperties(mirthConfig));
+            databaseConfig = new DatabaseSettings(getDatabaseProperties(mirthConfig, getApplicationDataDir()));
 
             // dir.base is not included in mirth.properties, so set it manually
             databaseConfig.setDirBase(getBaseDir());

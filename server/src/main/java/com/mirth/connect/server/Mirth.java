@@ -11,13 +11,13 @@ package com.mirth.connect.server;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.PrintStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.charset.Charset;
+import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
@@ -42,6 +42,7 @@ import com.mirth.connect.client.core.ControllerException;
 import com.mirth.connect.client.core.PropertiesConfigurationUtil;
 import com.mirth.connect.donkey.server.Donkey;
 import com.mirth.connect.donkey.server.DonkeyConnectionPools;
+import com.mirth.connect.model.DatabaseSettings;
 import com.mirth.connect.model.LibraryProperties;
 import com.mirth.connect.model.ResourceProperties;
 import com.mirth.connect.model.ResourcePropertiesList;
@@ -63,6 +64,7 @@ import com.mirth.connect.server.controllers.UserController;
 import com.mirth.connect.server.logging.JuliToLog4JService;
 import com.mirth.connect.server.logging.LogOutputStream;
 import com.mirth.connect.server.logging.MirthLog4jFilter;
+import com.mirth.connect.server.migration.ServerMigrator;
 import com.mirth.connect.server.util.NetworkUtil;
 import com.mirth.connect.server.util.ResourceUtil;
 import com.mirth.connect.server.util.SqlConfig;
@@ -102,14 +104,6 @@ public class Mirth extends Thread {
         Mirth mirth = new Mirth();
         mirth.run();
         System.exit(0);
-    }
-
-    public static OutputStream getNullOutputStream() {
-        return new OutputStream() {
-            public void write(int b) throws IOException {
-                // ignore output
-            }
-        };
     }
 
     public static void addShutdownHook(Thread hook) {
@@ -219,6 +213,15 @@ public class Mirth extends Thread {
         Donkey.getInstance().setSerializer(ObjectXMLSerializer.getInstance());
 
         configurationController.initializeSecuritySettings();
+
+        try {
+            ServerMigrator.checkSupportedDatabase(mirthProperties.getString("database"));
+        } catch (MigrationException e) {
+            logger.error(e.getMessage());
+            running = false;
+            return;
+        }
+
         configurationController.initializeDatabaseSettings();
 
         // Refresh the in-memory config in case the configuration controller changed it
@@ -505,24 +508,47 @@ public class Mirth extends Thread {
         }
     }
 
+    /**
+     * Closes an embedded H2 database. The shipped URL sets DB_CLOSE_ON_EXIT=FALSE so that H2's own
+     * shutdown hook cannot close the database while this server's shutdown is still using it, which
+     * leaves closing it to this method. A URL that reaches a separate H2 server (tcp, ssl) is left
+     * alone: that server may be serving others.
+     * 
+     * The SHUTDOWN uses a connection of its own. A pooled connection handed back to the pool after
+     * SHUTDOWN touches the closed database, and H2 records that in its trace file each time the
+     * server stops.
+     */
     private void stopDatabase() {
-        String database = mirthProperties.getString("database");
+        try {
+            DatabaseSettings settings = configurationController.getDatabaseSettings();
+            String shutdownUrl = settings == null ? null : getShutdownUrl(mirthProperties.getString("database"), settings.getDatabaseUrl());
 
-        if (database.equals("derby")) {
-            boolean gotException = false;
-
-            try {
-                DriverManager.getConnection("jdbc:derby:;shutdown=true");
-            } catch (SQLException sqle) {
-                if ((sqle.getSQLState() != null) && sqle.getSQLState().equals("XJ015")) {
-                    gotException = true;
-                }
+            if (shutdownUrl == null) {
+                return;
             }
 
-            if (gotException) {
+            try (Connection connection = DriverManager.getConnection(shutdownUrl, settings.getDatabaseUsername(), settings.getDatabasePassword());
+                    Statement statement = connection.createStatement()) {
+                statement.execute("SHUTDOWN");
                 System.out.println("Database shut down normally.");
             }
+        } catch (Exception e) {
+            logger.warn("Could not shut down the H2 database.", e);
         }
+    }
+
+    /**
+     * The URL to close an embedded H2 database with when the server stops, or null when there is
+     * nothing to close here: another database, no URL, or a separate H2 server (tcp, ssl) that other
+     * programs may use. IFEXISTS=TRUE keeps the shutdown connection from creating an empty database; a
+     * URL that already sets IFEXISTS is left unchanged, since H2 refuses the setting twice.
+     */
+    static String getShutdownUrl(String database, String url) {
+        if (!"h2".equals(database) || url == null || url.startsWith("jdbc:h2:tcp:") || url.startsWith("jdbc:h2:ssl:")) {
+            return null;
+        }
+
+        return StringUtils.containsIgnoreCase(url, ";IFEXISTS=") ? url : url + ";IFEXISTS=TRUE";
     }
 
     private class ShutdownHook extends Thread {

@@ -55,7 +55,7 @@ public class ObjectXMLSerializerTest {
         // Internal server classes
         testDisallowedType("com.mirth.connect.server.Mirth");
         testDisallowedType("com.mirth.connect.server.builders.JavaScriptBuilder");
-        testDisallowedType("com.mirth.connect.server.tools.ScriptRunner");
+        testDisallowedType("com.mirth.connect.server.tools.ClassPathResource");
 
         // Internal Java classes
         testDisallowedType("java.lang.Thread");

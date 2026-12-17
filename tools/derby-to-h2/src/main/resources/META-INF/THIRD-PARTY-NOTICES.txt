@@ -1,0 +1,20 @@
+derby-to-h2 is part of Open Integration Engine, distributed under the terms of the
+MPL version 2.0 (see META-INF/LICENSE). It includes the following libraries.
+
+Distributed under the terms of the Apache License version 2.0
+(see META-INF/third-party/APACHE-LICENSE-2.0.txt, and each library's own files
+in META-INF/third-party/):
+
+	Apache Derby
+	Apache Commons DbUtils
+	Apache Commons IO
+	Apache Commons Lang
+	Apache Log4j API
+	Apache Log4j Core
+
+Distributed under the terms of the MPL version 2.0 (see META-INF/third-party/MPL-2.0.txt).
+The source code is also available under the same license terms:
+
+	H2 Database Engine (https://h2database.com/)
+	H2 is dual licensed and is also available under the EPL version 1.0 (see
+	META-INF/third-party/EPL-1.0.txt).

@@ -42,14 +42,14 @@ public class DatabaseSettings extends AbstractSettings implements Serializable, 
 
     static {
         databaseDriverMap = new HashMap<String, String>();
-        databaseDriverMap.put("derby", "org.apache.derby.jdbc.EmbeddedDriver");
+        databaseDriverMap.put("h2", "org.h2.Driver");
         databaseDriverMap.put("mysql", "com.mysql.cj.jdbc.Driver");
         databaseDriverMap.put("oracle", "oracle.jdbc.OracleDriver");
         databaseDriverMap.put("postgres", "org.postgresql.Driver");
         databaseDriverMap.put("sqlserver", "net.sourceforge.jtds.jdbc.Driver");
 
         databaseJdbc4Map = new HashMap<String, Boolean>();
-        databaseJdbc4Map.put("derby", true);
+        databaseJdbc4Map.put("h2", true);
         databaseJdbc4Map.put("mysql", true);
         databaseJdbc4Map.put("oracle", true);
         databaseJdbc4Map.put("postgres", true);
@@ -57,7 +57,7 @@ public class DatabaseSettings extends AbstractSettings implements Serializable, 
         databaseJdbc4Map.put("sqlserver", false);
 
         databaseTestQueryMap = new HashMap<String, String>();
-        databaseTestQueryMap.put("derby", "SELECT 1");
+        databaseTestQueryMap.put("h2", "SELECT 1");
         databaseTestQueryMap.put("mysql", "SELECT 1");
         databaseTestQueryMap.put("oracle", "SELECT 1 FROM DUAL");
         databaseTestQueryMap.put("postgres", "SELECT 1");

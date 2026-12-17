@@ -64,6 +64,7 @@ jobs:
           cp -r --parents docker-build-output/app/command/build/test-results aggregate-test-results/
           cp -r --parents docker-build-output/app/donkey/build/test-results aggregate-test-results/
           cp -r --parents docker-build-output/app/server/build/test-results aggregate-test-results/
+          cp -r --parents docker-build-output/app/tools/derby-to-h2/build/test-results aggregate-test-results/
 
       - name: Upload Test Results
         if: (!cancelled())

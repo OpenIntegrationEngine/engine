@@ -48,6 +48,28 @@
       "addLabels": [
         "github actions"
       ]
+    },
+    {
+      "description": "H2 2.5.250 and 2.5.252 lose committed data after a crash (h2database/h2database#4446, #4457, #4518) and leak pages when rows are deleted (#4504); the fixes are on H2's master, not in 2.5.252. Every H2 bump waits for approval on the dependency dashboard: before it merges, someone opens a database the previous H2 wrote with the new one, which CI never does",
+      "matchPackageNames": [
+        "com.h2database:h2"
+      ],
+      "allowedVersions": "!/^2\\.5\\.25[0-2]$/",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "tools/derby-to-h2 opens the Derby databases of OIE 4.5.2 to 4.7.0 with Derby 10.10.2.0, the version those releases shipped, so it reads them as their servers did. Derby gets no updates; the pull request that added the tool lists Derby's CVEs and why none of them reaches it",
+      "matchPackageNames": [
+        "org.apache.derby:derby"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "ci/configurations/ubuntu-temurin21-h2-from-derby.compose.yml makes its Derby database with OIE 4.5.2, the oldest version tools/derby-to-h2 converts; a newer image would test a newer source, and one without Derby would test nothing",
+      "matchPackageNames": [
+        "openintegrationengine/engine"
+      ],
+      "enabled": false
     }
   ]
 }

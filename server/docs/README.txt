@@ -7,7 +7,8 @@ Contents
 2. Installation and Upgrade
 3. Starting Mirth Connect
 4. Running Mirth Connect in Java 9 or greater
-5. More Information
+5. The Embedded H2 Database
+6. More Information
 
 1. General Information
 ==================================================
@@ -26,7 +27,7 @@ An optional Mirth Connect Command Line Interface can be installed, allowing you 
 
 After the installation, the Mirth Connect directory layout will look as follows:
 
-/appdata/mirthdb: The embedded database (Do NOT delete if you specify Derby as your database). This will be created when the Mirth Connect Server is started. The path for appdata is defined by the dir.appdata property in mirth.properties.
+/appdata/mirthdb.mv.db: The embedded H2 database (Do NOT delete if you specify H2 as your database). This will be created when the Mirth Connect Server is started. The path for appdata is defined by the dir.appdata property in mirth.properties.
 /cli-lib: Libraries for the Mirth Connect Command Line Interface (if installed)
 /client-lib: Libraries for the Mirth Connect Administrator
 /conf: Configuration files
@@ -68,7 +69,91 @@ As of version 4.4, these options will be automatically included in the Java comm
 If you are running Mirth Connect manually with your own Java command string, and you are using Java 9+, then make sure to include the options from /docs/mcservice-java9+.vmoptions.
 
 
-5. More Information
+5. The Embedded H2 Database
+==================================================
+
+New installations keep their data in an embedded H2 database, appdata/mirthdb.mv.db. It is for development and evaluation. For production and for load testing, use PostgreSQL, MySQL, Oracle or SQL Server, set with the database and database.url properties in conf/mirth.properties.
+
+OIE 4.7.0 and earlier used an embedded Derby database. Later versions use H2 and don't open Derby: a server started on a Derby database stops with a message that points here. The tool derby-to-h2.jar copies a Derby database from OIE 4.5.2, 4.6.0 or 4.7.0 into a new H2 database: configuration, channels, users and their passwords, events, message history, and the tables plugins keep. It needs only Java 17 or later. A database older than 4.5.2 must first be upgraded to 4.7.0 on Derby, and that server started and stopped once.
+
+To move an installation from Derby to H2:
+
+    1. Stop the server.
+    2. Back up appdata/ and conf/ in the installation directory.
+    3. Upgrade as normal to the version that supports H2 and removes Derby, but don't start the server.
+    4. Convert the database. In the installation directory, run:
+
+           java -Xmx2g -jar tools/derby-to-h2/derby-to-h2.jar --from appdata/mirthdb --to appdata/mirthdb
+
+       --from is the Derby folder: appdata/mirthdb, or the folder database.url named. The tool writes the H2
+       database as appdata/mirthdb.mv.db, beside the Derby folder.
+    5. If dir.appdata in conf/mirth.properties names another folder, move mirthdb.mv.db there. Make the account
+       the server runs as the owner of mirthdb.mv.db.
+    6. In conf/mirth.properties, set these two lines:
+
+           database = h2
+           database.url = jdbc:h2:file:${dir.appdata}/mirthdb;DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0;LOCK_TIMEOUT=60000
+
+    7. Start the server, and check channels, messages and users.
+
+Once you have checked the server on H2, delete the Derby folder, appdata/mirthdb.
+
+derby-to-h2.jar is also attached to each release on GitHub, so it runs on its own too, for example on a copy of the Derby folder to try the conversion first: give --to a path in another folder.
+
+In Docker, the image's configuration selects H2. Step 6 applies only to a container that sets the database through environment variables (DATABASE, DATABASE_URL) or a mounted conf/. Stop the container, back up the appdata volume, and before starting a container from the image of the version that supports H2 and removes Derby, run the tool once from that image with the volume mounted. The H2 database is then already in the volume, owned by the image's user. If a container of that image has already started, it stopped with a message and left an empty appdata/mirthdb.mv.db. The tool reports that the file is empty, and it can be deleted. For the image built from this repository's Dockerfile, which keeps its data in /opt/engine/appdata:
+
+    docker run --rm -v <appdata volume>:/opt/engine/appdata --entrypoint java <image> -Xmx2g -jar tools/derby-to-h2/derby-to-h2.jar --from appdata/mirthdb --to appdata/mirthdb
+
+Other options (java -jar derby-to-h2.jar --help lists them all):
+
+    --timezone <zone>
+        Derby stored dates without a time zone, in the zone of the server that wrote them. The tool reads them in
+        this computer's zone. If that server ran in another zone, or set -Duser.timezone in its vmoptions, give that
+        zone, for example --timezone America/Chicago.
+    --to-user <name> and --to-password <password>
+        If database.username and database.password in mirth.properties are not blank, give the same values here.
+    --discard-events-without-outcome
+        Derby allowed an event without an outcome. H2 and the other databases the engine supports require one.
+        If the database has such events, the tool lists the first few and asks whether to leave them out. When it
+        can't ask, as in a script or in the docker command above, it stops instead. This option leaves them out
+        without asking.
+    --accept-version <version>
+        The tool converts databases from 4.5.2, 4.6.0 and 4.7.0. For another release with the same tables, such as
+        a maintenance release of 4.7, give its version. The tool still stops if a table differs.
+
+What the tool does and does not do:
+- It opens the Derby database with Derby 10.10.2.0, the version OIE 4.5.2 to 4.7.0 shipped. If the server was not stopped cleanly, Derby first recovers the database. Reading it changes some files in the Derby folder (Derby's log, some of its system tables, and the files of tables that had deleted rows), but changes no rows.
+- The tool says so if it runs out of memory; run it again with a larger -Xmx.
+- The engine's own tables are created from the H2 definitions of the release the tool comes with, the definitions a new installation of that release gets, and the database records that release's schema version.
+- Other tables, such as the ones plugins keep, are created from Derby's definitions with the same column names and types, except that CLOB columns become TEXT and identity columns become GENERATED BY DEFAULT AS IDENTITY. Primary keys, unique constraints, indexes and foreign keys are kept.
+- It does not carry views, triggers, sequences, synonyms, Derby functions and procedures, CHECK constraints, tables in other schemas, or Derby users and permissions. If a table has a column the tool can't copy (Derby's XML type or a user-defined type), or a foreign key to another schema, it stops before writing anything.
+- Each id counter (for events, users, messages, and identity columns in other tables) starts at the larger of two numbers: the largest copied id plus one, and the value Derby would have used next.
+- It rounds a Derby timestamp with nanoseconds to the nearest microsecond, which is what H2 keeps.
+- It builds the H2 database as appdata/mirthdb.converting.mv.db, reopens it to compare every table's row count and every id counter, and only then renames it to appdata/mirthdb.mv.db. If it stops part way, delete appdata/mirthdb.converting.mv.db (and appdata/mirthdb.converting.trace.db, if H2 wrote one) before running it again. It never replaces an existing appdata/mirthdb.mv.db.
+
+To move from Derby to PostgreSQL, MySQL, Oracle or SQL Server instead, use Backup Config on the old version and Restore Config on a server set up with that database. A backup does not carry users, message history or events.
+
+Message search on H2 works as it does on PostgreSQL:
+- In a text search, a backslash escapes the character after it. To find a backslash, type two: search for ^~\\& to find ^~\&, or C:\\temp to find C:\temp.
+- A regular expression search uses Java regular expression syntax.
+
+If the server is killed or crashes while it deploys a channel whose custom metadata columns changed, H2 can leave that channel's metadata table under a temporary name (h2database/h2database#4477). The server still starts and the channel runs, but messages received before the crash show no custom metadata. To check, stop the server and open the database from the installation directory with H2's Shell, using the database.username and database.password from conf/mirth.properties (both blank by default):
+
+    java -cp "server-lib/database/*" org.h2.tools.Shell -url jdbc:h2:file:./appdata/mirthdb -user "" -password ""
+
+Then list the temporary tables:
+
+    SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME LIKE '%\_COPY\_%';
+
+A table such as D_MCM1_COPY_3_0 belongs to the channel whose metadata table is D_MCM1. If that channel's older messages still show their custom metadata, the table is left over and can be dropped. If they don't, copy its rows back first, naming the columns both tables have, then drop it:
+
+    INSERT INTO D_MCM1 (METADATA_ID, MESSAGE_ID, SOURCE, TYPE) SELECT METADATA_ID, MESSAGE_ID, SOURCE, TYPE FROM D_MCM1_COPY_3_0;
+    DROP TABLE D_MCM1_COPY_3_0;
+
+If D_MCM1 itself is missing, start and stop the server once first: it creates an empty one.
+
+
+6. More Information
 ==================================================
 
 You can find the latest Mirth Connect release information, documentation, and more at: https://www.nextgen.com/products-and-services/integration-engine

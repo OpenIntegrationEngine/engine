@@ -7,6 +7,7 @@
 -Dderby.language.statementCacheSize=1000
 -Djava.awt.headless=true
 -Dapple.awt.UIElement=true
+-Dderby.stream.error.file=logs/derby.log
 -Djavax.xml.accessExternalDTD=
 -Djavax.xml.accessExternalSchema=
 -Djavax.xml.accessExternalStylesheet=

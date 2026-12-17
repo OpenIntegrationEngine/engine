@@ -14,6 +14,7 @@
 - [Core Features](#core-features)
 - [Who It’s For](#who-its-for)
 - [Building from Source](#building-from-source)
+- [Base64 Encoding Compatibility](#base64-encoding-compatibility)
 - [Project Values](#project-values)
 - [Community and Governance](#community-and-governance)
 - [History and Roadmap](#history-and-roadmap)
@@ -83,6 +84,11 @@ The build is driven by Gradle through the committed wrapper; the only prerequisi
 On Windows use `gradlew.bat`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full command reference, the dependency policy, and how to run the server for development.
 
 ---
+
+
+## Base64 Encoding Compatibility
+
+Starting with version 4.6.0, Base64-encoded output is no longer split into 76-character lines. The encoded data is returned as a single line without line breaks.
 
 ## Project Values
 

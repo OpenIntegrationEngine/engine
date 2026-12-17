@@ -934,6 +934,11 @@ public class Channel implements Runnable {
         }
     }
 
+    /**
+     * Remove all messages for the channel. If force is true, a running channel is stopped first and
+     * restarted afterwards. If the removal fails, the channel is intentionally left stopped, because
+     * restarting it could process messages that were meant to be removed.
+     */
     public synchronized void removeAllMessages(boolean force, boolean clearStatistics) throws InterruptedException {
         boolean startChannelAfter = false;
         Set<Integer> startMetaDataIds = new HashSet<Integer>();

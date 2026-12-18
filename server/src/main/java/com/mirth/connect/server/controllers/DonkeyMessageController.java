@@ -460,20 +460,33 @@ public class DonkeyMessageController extends MessageController {
                         engineController.dispatchRawMessage(channelId, rawMessage, true, false);
                     } catch (SerializerException e) {
                         logger.error("Could not reprocess message " + messageId + " for channel " + channelId + " because the source map content is invalid.", e);
-                    } catch (ChannelException e) {
-                        if (e.isStopped()) {
-                            // This should only return true if the entire channel is stopped, since we are forcing the message even if the source connector is stopped.
-                            logger.error("Reprocessing job cancelled because the channel is stopping or stopped.", e);
+                    } catch (Throwable e) {
+                        if (logReprocessFailure(logger, channelId, messageId, e)) {
                             return;
                         }
-                    } catch (Throwable e) {
-                        // Do nothing. An error should have been logged.
                     }
                 } else {
                     logger.error("Could not reprocess message " + messageId + " for channel " + channelId + " because no source raw content was found. The content may have been pruned or the channel may not be configured to store raw content.");
                 }
             }
         }
+    }
+
+    /**
+     * Logs a message that could not be dispatched during a reprocess. Reprocessing runs on its own
+     * thread after the request has returned, so the server log is the only place the failure can be
+     * reported. Returns true when the whole job should stop because the channel is stopping or
+     * stopped; any other failure is logged and the job moves on to the next message.
+     */
+    static boolean logReprocessFailure(Logger logger, String channelId, long messageId, Throwable error) {
+        if (error instanceof ChannelException && ((ChannelException) error).isStopped()) {
+            // This should only return true if the entire channel is stopped, since we are forcing the message even if the source connector is stopped.
+            logger.error("Reprocessing job cancelled because the channel is stopping or stopped.", error);
+            return true;
+        }
+
+        logger.error("Could not reprocess message " + messageId + " for channel " + channelId + ".", error);
+        return false;
     }
 
     @Override

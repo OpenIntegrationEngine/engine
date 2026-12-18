@@ -246,6 +246,9 @@ public class MessageServlet extends MirthServlet implements MessageServletInterf
                     logger.warn("Rejected reprocess for channel {} referencing unknown metadata column: {}", e.getChannelId(), e.getColumnName());
                 } catch (ControllerException e) {
                     logger.error("Error reprocessing messages for channel " + channelId + ": " + e.getMessage(), e);
+                } catch (Throwable t) {
+                    // Anything else would end this thread with nothing in the server log.
+                    logger.error("Error reprocessing messages for channel " + channelId, t);
                 }
             }
         };

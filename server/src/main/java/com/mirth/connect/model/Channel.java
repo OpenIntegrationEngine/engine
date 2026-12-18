@@ -38,6 +38,9 @@ import com.thoughtworks.xstream.annotations.XStreamAlias;
 
 @XStreamAlias("channel")
 public class Channel implements Serializable, Auditable, Migratable, Purgable, Cacheable<Channel>, ExportClearable {
+    /** The CHANNEL.NAME column is VARCHAR(40) in every supported database (on Oracle, 40 bytes). */
+    public static final int MAX_NAME_LENGTH = 40;
+
     private String id;
     private Integer nextMetaDataId;
     private String name;

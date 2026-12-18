@@ -12,25 +12,19 @@ package com.mirth.connect.donkey.test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 
 import java.util.Calendar;
 import java.util.Map;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
 import org.junit.Test;
 
-import com.mirth.connect.donkey.model.DonkeyException;
 import com.mirth.connect.donkey.model.message.ConnectorMessage;
 import com.mirth.connect.donkey.model.message.ContentType;
 import com.mirth.connect.donkey.model.message.MessageContent;
 import com.mirth.connect.donkey.model.message.MessageSerializer;
 import com.mirth.connect.donkey.model.message.MessageSerializerException;
 import com.mirth.connect.donkey.model.message.Status;
-import com.mirth.connect.donkey.server.Donkey;
-import com.mirth.connect.donkey.server.StartException;
 import com.mirth.connect.donkey.server.channel.FilterTransformerExecutor;
 import com.mirth.connect.donkey.server.channel.FilterTransformerResult;
 import com.mirth.connect.donkey.server.channel.components.FilterTransformerException;
@@ -41,39 +35,26 @@ import com.mirth.connect.donkey.test.util.TestFilterTransformer;
 import com.mirth.connect.donkey.test.util.TestSerializer;
 import com.mirth.connect.donkey.test.util.TestUtils;
 
-public class FilterTransformerTests {
-    private static int TEST_SIZE = 10;
+public class FilterTransformerTest {
     private static String channelId = TestUtils.DEFAULT_CHANNEL_ID;
     private static String channelName = TestUtils.DEFAULT_CHANNEL_ID;
     private static String serverId = TestUtils.DEFAULT_SERVER_ID;
     private static String testMessage = TestUtils.TEST_HL7_MESSAGE;
 
-    private Logger logger = LogManager.getLogger(this.getClass());
-
-    @BeforeClass
-    final public static void beforeClass() throws StartException {
-        Donkey.getInstance().startEngine(TestUtils.getDonkeyTestConfiguration());
-    }
-
-    @AfterClass
-    final public static void afterClass() throws StartException {
-        Donkey.getInstance().stopEngine();
-    }
-
     /*
      * For each test, create a new connector message with some raw content
      * 
      * Set the inbound data type to a FailingTestDataType which always throws a SerializerException
-     * Process the connector message, and assert that: - The status is ERROR - The transformed
-     * content is null - The encoded content is null
+     * Process the connector message, and assert that: - The exception is thrown - The status stays
+     * RECEIVED - The transformed content is null - The encoded content is null
      * 
      * Set the filter/transformer interface to one that always returns false Process the connector
      * message, and assert that: - The status is FILTERED - The transformed content is not null -
      * The encoded content is null
      * 
      * Set the filter/transformer interface to one that always throws a FilterTransformerException
-     * Process the connector message, and assert that: - The status is ERROR - The transformed
-     * content is not null - The encoded content is null
+     * Process the connector message, and assert that: - The exception is thrown - The status stays
+     * RECEIVED - The transformed content is not null - The encoded content is null
      * 
      * Set the processed raw content on the connector message Process the connector message, and
      * assert that: - The status is TRANSFORMED - The transformed content is not null - The encoded
@@ -126,26 +107,22 @@ public class FilterTransformerTests {
             }
         }
 
-        logger.info("Testing FilterTransformerExecutor.processConnectorMessage with a FilterTransformer...");
-
         /*
-         * Assert that if inbound serialization failed, the status is set to ERROR, and the
-         * transformed/encoded content is not set
+         * Assert that if inbound serialization fails, the exception is thrown, the status stays
+         * RECEIVED, and the transformed/encoded content is not set
          */
         filterTransformerExecutor = new FilterTransformerExecutor(new FailingTestDataType(), new TestDataType());
         filterTransformerExecutor.setFilterTransformer(new TestFilterTransformer());
-        for (int i = 1; i <= TEST_SIZE; i++) {
-            connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
-            connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, testMessage, "HL7V2", false));
+        connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
+        connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, testMessage, "HL7V2", false));
 
-            try {
-                filterTransformerExecutor.processConnectorMessage(connectorMessage);
-            } catch (MessageSerializerException e) {
-            }
+        ConnectorMessage inboundFailureMessage = connectorMessage;
+        FilterTransformerExecutor inboundFailureExecutor = filterTransformerExecutor;
+        assertThrows(MessageSerializerException.class, () -> inboundFailureExecutor.processConnectorMessage(inboundFailureMessage));
 
-            assertNull(connectorMessage.getTransformed());
-            assertNull(connectorMessage.getEncoded());
-        }
+        assertEquals(Status.RECEIVED, connectorMessage.getStatus());
+        assertNull(connectorMessage.getTransformed());
+        assertNull(connectorMessage.getEncoded());
 
         /*
          * Assert that if the message is filtered, the status is set to FILTERED, the transformed
@@ -158,23 +135,19 @@ public class FilterTransformerTests {
                 return new FilterTransformerResult(true, null);
             }
         });
-        for (int i = 1; i <= TEST_SIZE; i++) {
-            connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
-            connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, testMessage, "HL7V2", false));
+        connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
+        connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, testMessage, "HL7V2", false));
 
-            try {
-                filterTransformerExecutor.processConnectorMessage(connectorMessage);
-            } catch (FilterTransformerException e) {
-            }
+        filterTransformerExecutor.processConnectorMessage(connectorMessage);
 
-            assertEquals(Status.FILTERED, connectorMessage.getStatus());
-            assertNotNull(connectorMessage.getTransformed());
-            assertNull(connectorMessage.getEncoded());
-        }
+        assertEquals(Status.FILTERED, connectorMessage.getStatus());
+        assertNotNull(connectorMessage.getTransformed());
+        assertNull(connectorMessage.getEncoded());
 
         /*
-         * Assert that if the filter/transformer interface throws an exception, then the status is
-         * set to ERROR, the transformed content is set, and the encoded content is not set
+         * Assert that if the filter/transformer interface throws an exception, then the exception is
+         * thrown, the status stays RECEIVED, the transformed content is set, and the encoded content
+         * is not set
          */
         filterTransformerExecutor = new FilterTransformerExecutor(new TestDataType(), new TestDataType());
         filterTransformerExecutor.setFilterTransformer(new TestFilterTransformer() {
@@ -183,37 +156,33 @@ public class FilterTransformerTests {
                 throw new FilterTransformerException("Failed to run filter/transformer.", new Exception(), null);
             }
         });
-        for (int i = 1; i <= TEST_SIZE; i++) {
-            connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
-            connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, testMessage, "HL7V2", false));
+        connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
+        connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, testMessage, "HL7V2", false));
 
-            try {
-                filterTransformerExecutor.processConnectorMessage(connectorMessage);
-            } catch (FilterTransformerException e) {
-            }
+        ConnectorMessage filterFailureMessage = connectorMessage;
+        FilterTransformerExecutor filterFailureExecutor = filterTransformerExecutor;
+        assertThrows(FilterTransformerException.class, () -> filterFailureExecutor.processConnectorMessage(filterFailureMessage));
 
-            assertNotNull(connectorMessage.getTransformed());
-            assertNull(connectorMessage.getEncoded());
-        }
+        assertEquals(Status.RECEIVED, connectorMessage.getStatus());
+        assertNotNull(connectorMessage.getTransformed());
+        assertNull(connectorMessage.getEncoded());
 
         /*
-         * Assert that if the outbound deserialization fails, then the status is set to ERROR, the
-         * transformed content is set, and the encoded content is not set
+         * Assert that if the outbound deserialization fails, then the exception is thrown, the
+         * status stays RECEIVED, the transformed content is set, and the encoded content is not set
          */
         filterTransformerExecutor = new FilterTransformerExecutor(new TestDataType(), new FailingTestDataType());
         filterTransformerExecutor.setFilterTransformer(new TestFilterTransformer());
-        for (int i = 1; i <= TEST_SIZE; i++) {
-            connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
-            connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, testMessage, "HL7V2", false));
+        connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
+        connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, testMessage, "HL7V2", false));
 
-            try {
-                filterTransformerExecutor.processConnectorMessage(connectorMessage);
-            } catch (DonkeyException e) {
-            }
+        ConnectorMessage outboundFailureMessage = connectorMessage;
+        FilterTransformerExecutor outboundFailureExecutor = filterTransformerExecutor;
+        assertThrows(MessageSerializerException.class, () -> outboundFailureExecutor.processConnectorMessage(outboundFailureMessage));
 
-            assertNotNull(connectorMessage.getTransformed());
-            assertNull(connectorMessage.getEncoded());
-        }
+        assertEquals(Status.RECEIVED, connectorMessage.getStatus());
+        assertNotNull(connectorMessage.getTransformed());
+        assertNull(connectorMessage.getEncoded());
 
         /*
          * Assert that if everything runs without errors, then the status is set to TRANSFORMED, and
@@ -221,15 +190,13 @@ public class FilterTransformerTests {
          */
         filterTransformerExecutor = new FilterTransformerExecutor(new TestDataType(), new TestDataType());
         filterTransformerExecutor.setFilterTransformer(new TestFilterTransformer());
-        for (int i = 1; i <= TEST_SIZE; i++) {
-            connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
-            connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, testMessage, "HL7V2", false));
-            filterTransformerExecutor.processConnectorMessage(connectorMessage);
+        connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
+        connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, testMessage, "HL7V2", false));
+        filterTransformerExecutor.processConnectorMessage(connectorMessage);
 
-            assertEquals(Status.TRANSFORMED, connectorMessage.getStatus());
-            assertNotNull(connectorMessage.getTransformed());
-            assertNotNull(connectorMessage.getEncoded());
-        }
+        assertEquals(Status.TRANSFORMED, connectorMessage.getStatus());
+        assertNotNull(connectorMessage.getTransformed());
+        assertNotNull(connectorMessage.getEncoded());
 
         /*
          * Assert that if the processed raw content is set, then the status is set to TRANSFORMED,
@@ -238,18 +205,16 @@ public class FilterTransformerTests {
          */
         filterTransformerExecutor = new FilterTransformerExecutor(new TestDataType(), new TestDataType());
         filterTransformerExecutor.setFilterTransformer(new TestFilterTransformer());
-        for (int i = 1; i <= TEST_SIZE; i++) {
-            connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
-            connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, "", "HL7V2", false));
-            connectorMessage.setProcessedRaw(new MessageContent(channelId, 1, 1, ContentType.PROCESSED_RAW, testMessage, "HL7V2", false));
-            filterTransformerExecutor.processConnectorMessage(connectorMessage);
+        connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
+        connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, "", "HL7V2", false));
+        connectorMessage.setProcessedRaw(new MessageContent(channelId, 1, 1, ContentType.PROCESSED_RAW, testMessage, "HL7V2", false));
+        filterTransformerExecutor.processConnectorMessage(connectorMessage);
 
-            assertEquals(Status.TRANSFORMED, connectorMessage.getStatus());
-            assertNotNull(connectorMessage.getTransformed());
-            assertNotNull(connectorMessage.getEncoded());
-            assertEquals((new TestSerializer()).toXML(testMessage), connectorMessage.getTransformed().getContent());
-            assertEquals((new TestSerializer()).fromXML((new TestSerializer()).toXML(testMessage)), connectorMessage.getEncoded().getContent());
-        }
+        assertEquals(Status.TRANSFORMED, connectorMessage.getStatus());
+        assertNotNull(connectorMessage.getTransformed());
+        assertNotNull(connectorMessage.getEncoded());
+        assertEquals((new TestSerializer()).toXML(testMessage), connectorMessage.getTransformed().getContent());
+        assertEquals((new TestSerializer()).fromXML((new TestSerializer()).toXML(testMessage)), connectorMessage.getEncoded().getContent());
     }
 
     /*
@@ -267,23 +232,19 @@ public class FilterTransformerTests {
         ConnectorMessage connectorMessage;
         FilterTransformerExecutor filterTransformerExecutor;
 
-        logger.info("Testing FilterTransformerExecutor.processConnectorMessage without a FilterTransformer...");
-
         /*
          * Assert that if the processed raw content is not set, then the status is set to
          * TRANSFORMED, the transformed content is not set, and the encoded content is set to the
          * raw content
          */
         filterTransformerExecutor = new FilterTransformerExecutor(new TestDataType(), new TestDataType());
-        for (int i = 1; i <= TEST_SIZE; i++) {
-            connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
-            connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, testMessage, "HL7V2", false));
-            filterTransformerExecutor.processConnectorMessage(connectorMessage);
+        connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
+        connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, testMessage, "HL7V2", false));
+        filterTransformerExecutor.processConnectorMessage(connectorMessage);
 
-            assertEquals(Status.TRANSFORMED, connectorMessage.getStatus());
-            assertNull(connectorMessage.getTransformed());
-            assertEquals(testMessage, connectorMessage.getEncoded().getContent());
-        }
+        assertEquals(Status.TRANSFORMED, connectorMessage.getStatus());
+        assertNull(connectorMessage.getTransformed());
+        assertEquals(testMessage, connectorMessage.getEncoded().getContent());
 
         /*
          * Assert that if the processed raw content is set, then the status is set to TRANSFORMED,
@@ -291,15 +252,13 @@ public class FilterTransformerTests {
          * content rather than the raw content
          */
         filterTransformerExecutor = new FilterTransformerExecutor(new TestDataType(), new TestDataType());
-        for (int i = 1; i <= TEST_SIZE; i++) {
-            connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
-            connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, "", "HL7V2", false));
-            connectorMessage.setProcessedRaw(new MessageContent(channelId, 1, 1, ContentType.PROCESSED_RAW, testMessage, "HL7V2", false));
-            filterTransformerExecutor.processConnectorMessage(connectorMessage);
+        connectorMessage = new ConnectorMessage(channelId, channelName, 1, 1, serverId, Calendar.getInstance(), Status.RECEIVED);
+        connectorMessage.setRaw(new MessageContent(channelId, 1, 1, ContentType.RAW, "", "HL7V2", false));
+        connectorMessage.setProcessedRaw(new MessageContent(channelId, 1, 1, ContentType.PROCESSED_RAW, testMessage, "HL7V2", false));
+        filterTransformerExecutor.processConnectorMessage(connectorMessage);
 
-            assertEquals(Status.TRANSFORMED, connectorMessage.getStatus());
-            assertNull(connectorMessage.getTransformed());
-            assertEquals(testMessage, connectorMessage.getEncoded().getContent());
-        }
+        assertEquals(Status.TRANSFORMED, connectorMessage.getStatus());
+        assertNull(connectorMessage.getTransformed());
+        assertEquals(testMessage, connectorMessage.getEncoded().getContent());
     }
 }

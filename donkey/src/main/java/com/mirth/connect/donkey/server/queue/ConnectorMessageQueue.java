@@ -151,13 +151,8 @@ public abstract class ConnectorMessageQueue {
                     if (canAddNewMessageToBuffer(connectorMessage)) {
                         buffer.put(connectorMessage.getMessageId(), connectorMessage);
 
-                        // If there is a poll with timeout waiting, notify that an item was added to the buffer.
-                        if (timeoutLock.get()) {
-                            synchronized (timeoutLock) {
-                                timeoutLock.notifyAll();
-                                timeoutLock.set(false);
-                            }
-                        }
+                        // If a poll with timeout is waiting, notify that an item was added to the buffer.
+                        notifyAll();
                     }
                 } else {
                     reachedCapacity = true;
@@ -185,12 +180,9 @@ public abstract class ConnectorMessageQueue {
             reachedCapacity = false;
         }
 
-        // If there is a poll with timeout waiting, notify that an item was added to the buffer.
-        if (buffer.size() > 0 && timeoutLock.get()) {
-            synchronized (timeoutLock) {
-                timeoutLock.notifyAll();
-                timeoutLock.set(false);
-            }
+        // If a poll with timeout is waiting, notify that items were added to the buffer.
+        if (buffer.size() > 0) {
+            notifyAll();
         }
     }
 }

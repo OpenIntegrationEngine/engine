@@ -85,6 +85,12 @@ public class SourceQueue extends ConnectorMessageQueue {
             }
 
             checkedOut.remove(messageId);
+
+            /*
+             * Finishing a message frees a checked-out slot, which may allow a poll with timeout that
+             * was waiting on a full buffer to proceed. Wake any waiters so they re-check.
+             */
+            notifyAll();
         }
     }
 
@@ -101,23 +107,50 @@ public class SourceQueue extends ConnectorMessageQueue {
         eventDispatcher.dispatchEvent(new MessageEvent(channelId, metaDataId, MessageEventType.QUEUED, (long) size(), true));
     }
 
-    public ConnectorMessage poll(long timeout, TimeUnit unit) throws InterruptedException {
+    public synchronized ConnectorMessage poll(long timeout, TimeUnit unit) throws InterruptedException {
         waitTimeout(timeout, unit);
 
         return poll();
     }
 
+    /*
+     * Must be called while holding this queue's monitor (poll(timeout, unit) is synchronized). The
+     * condition is tested and the wait performed under the same lock that add(), fillBuffer() and
+     * finish() mutate and notify under, so a message that arrives while we are waiting can never be
+     * missed (no lost wakeup), and the subsequent poll() runs under the same held lock.
+     */
     private void waitTimeout(long timeout, TimeUnit unit) throws InterruptedException {
+        if (timeout <= 0) {
+            return;
+        }
+
+        long remaining = unit.toNanos(timeout);
+        long deadline = System.nanoTime() + remaining;
+
         /*
          * If there are no queued messages, then we want to wait. Otherwise, it's possible that
          * multiple queue threads all have messages checked out and the buffer is full. In this case
-         * we also want to wait until at least one of the messages has finished.
+         * we also want to wait until at least one of the messages has finished. Re-check the
+         * condition after every wakeup (including spurious ones) until a message is pollable or the
+         * deadline passes.
+         *
+         * timeoutLock records whether a poll is currently parked in the timed wait. It is read by
+         * tests and diagnostics and is set and cleared under this queue's monitor, so a thread that
+         * observes it true can rely on a later add(), fillBuffer() or finish() notifyAll() reaching
+         * the waiter.
          */
-        if ((size == null || size == 0 || checkedOut.size() == getBufferCapacity()) && timeout > 0) {
-            synchronized (timeoutLock) {
+        try {
+            while (size == null || size == 0 || checkedOut.size() == getBufferCapacity()) {
+                if (remaining <= 0) {
+                    break;
+                }
+
                 timeoutLock.set(true);
-                timeoutLock.wait(TimeUnit.MILLISECONDS.convert(timeout, unit));
+                TimeUnit.NANOSECONDS.timedWait(this, remaining);
+                remaining = deadline - System.nanoTime();
             }
+        } finally {
+            timeoutLock.set(false);
         }
     }
 }

@@ -220,10 +220,11 @@ subprojects {
     tasks.register('verifyDistributionPlacement') {
         description = 'Fails if any resolved runtime artifact lacks a distribution placement.'
         def cfg = configurations.runtimeClasspath
+        def projectName = project.name
+        def layoutMap = rootProject.vendoredLayout
         dependsOn cfg
         doLast {
-            def layoutMap = rootProject.vendoredLayout
-            def sections = (project.name in ['server', 'client']) ? [project.name, 'server-extensions'] : [project.name]
+            def sections = (projectName in ['server', 'client']) ? [projectName, 'server-extensions'] : [projectName]
             def missing = []
             int checked = 0
             cfg.incoming.artifacts.each { a ->
@@ -238,7 +239,7 @@ subprojects {
                     missing << "${ga}:${id.version} (${a.file.name})"
                 }
             }
-            logger.lifecycle "${project.name}: distribution placement verified for ${checked} artifacts"
+            logger.lifecycle "${projectName}: distribution placement verified for ${checked} artifacts"
             if (!missing.isEmpty()) {
                 throw new GradleException('Resolved runtime artifacts with no entry in ' +
                         'gradle/vendored-layout.json (they would be dropped from the staged ' +

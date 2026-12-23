@@ -10,15 +10,15 @@
 package com.mirth.connect.server.util;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.fail;
 
-import java.io.File;
-import java.io.IOException;
 import java.net.Socket;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import org.apache.commons.io.FileUtils;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -79,8 +79,8 @@ public class MapUtilTest {
     public void testNonSerializableValue2() throws Exception {
         Map<String, Object> map = new HashMap<String, Object>();
 
-        String database = "MapUtilTestDB";
-        DatabaseConnection dbConn = new DatabaseConnectionFactory(null).createDatabaseConnection("org.apache.derby.jdbc.EmbeddedDriver", "jdbc:derby:" + database + ";create=true");
+        String databaseUrl = "jdbc:derby:memory:MapUtilTestDB-" + UUID.randomUUID();
+        DatabaseConnection dbConn = new DatabaseConnectionFactory(null).createDatabaseConnection("org.apache.derby.jdbc.EmbeddedDriver", databaseUrl + ";create=true");
         try {
             map.put("dbConn", dbConn);
 
@@ -93,10 +93,12 @@ public class MapUtilTest {
             assertEquals("string", entry.getChildElements().get(1).getNodeName());
             assertEquals(dbConn.toString(), entry.getChildElements().get(1).getTextContent());
         } finally {
+            dbConn.close();
             try {
-                FileUtils.deleteDirectory(new File(database));
-            } catch (IOException e) {
-                System.out.println("Unable to delete testing derby database MapUtilTestDB.");
+                DriverManager.getConnection(databaseUrl + ";drop=true").close();
+                fail("Dropping the Derby database should report SQLState 08006");
+            } catch (SQLException e) {
+                assertEquals("08006", e.getSQLState());
             }
         }
     }

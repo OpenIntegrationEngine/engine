@@ -661,3 +661,4 @@ donkey/donkey-test
 server/setup.tar.gz
 dependency-check-report.html
 dependency-check-report.json
+server/MapUtilTestDB/*

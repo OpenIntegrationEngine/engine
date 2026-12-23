@@ -661,9 +661,4 @@ donkey/donkey-test
 server/setup.tar.gz
 dependency-check-report.html
 dependency-check-report.json
-server/MapUtilTestDB/db.lck
-server/MapUtilTestDB/log/logmirror.ctrl
-server/MapUtilTestDB/seg0/c1a1.dat
-server/MapUtilTestDB.backup/*
-server/MapUtilTestDB/seg0/*
-server/MapUtilTestDB/log/*
+server/MapUtilTestDB/*

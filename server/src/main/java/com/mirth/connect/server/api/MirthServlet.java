@@ -9,6 +9,7 @@
 
 package com.mirth.connect.server.api;
 
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
@@ -28,6 +29,8 @@ import javax.ws.rs.core.SecurityContext;
 
 import org.apache.commons.codec.binary.Base64;
 import org.apache.commons.lang3.StringUtils;
+
+import io.netty.util.NetUtil;
 
 import com.mirth.connect.client.core.ControllerException;
 import com.mirth.connect.client.core.ExtensionOperation;
@@ -452,6 +455,13 @@ public abstract class MirthServlet {
     protected boolean isRequestLocal() {
     	// The remote address can be surrounded in square brackets, and we need to remove them before making comparisons.
         String remoteAddr = request.getRemoteAddr().replace("[", "").replace("]", "");
+
+        if (NetUtil.isValidIpV6Address(remoteAddr)) {
+            Inet6Address address = NetUtil.getByName(remoteAddr);
+            if (address != null && address.isLoopbackAddress()) {
+                return true;
+            }
+        }
 
         try {
             if (StringUtils.equals(InetAddress.getLocalHost().getHostAddress(), remoteAddr)) {

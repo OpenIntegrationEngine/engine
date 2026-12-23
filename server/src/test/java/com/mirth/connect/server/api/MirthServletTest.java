@@ -155,4 +155,20 @@ public class MirthServletTest extends ServletTestBase {
         when(servlet.request.getRemoteAddr()).thenReturn("[10.0.0.1]");
         assertFalse(servlet.isRequestLocal());
     }
+
+    @Test
+    public void testIPv6LoopbackLiterals() {
+        MirthServlet servlet = new MirthServlet(request, sc, controllerFactory) {
+        };
+
+        for (String address : new String[] { "::1", "[::1]", "0:0:0:0:0:0:0:0001", "0:0::1" }) {
+            when(servlet.request.getRemoteAddr()).thenReturn(address);
+            assertTrue(address, servlet.isRequestLocal());
+        }
+
+        for (String address : new String[] { "::2", "2001:db8::1", "::ffff:127.0.0.1", "::1::", "localhost" }) {
+            when(servlet.request.getRemoteAddr()).thenReturn(address);
+            assertFalse(address, servlet.isRequestLocal());
+        }
+    }
 }

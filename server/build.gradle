@@ -838,7 +838,7 @@ def signSetupJars = tasks.register('signSetupJars') {
             throw new GradleException('key.alias is not set for JAR signing')
         }
         def args = [new File(System.getProperty('java.home'), 'bin/jarsigner').absolutePath,
-                    '-J-Djsse.enableSNIExtension=false', '-J-Dhttps.protocols=TLSv1.2,TLSv1.1',
+                    '-J-Djsse.enableSNIExtension=false', '-J-Dhttps.protocols=TLSv1.3,TLSv1.2',
                     '-tsa', tsa]
         def storetype = signingValue('key.storetype')
         if (storetype) {

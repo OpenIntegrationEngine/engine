@@ -250,19 +250,25 @@ public class ChannelSetup extends JPanel {
     }
 
     public void saveMetaDataColumns() {
-        DefaultTableModel model = (DefaultTableModel) metaDataTable.getModel();
-
         List<MetaDataColumn> metaDataColumns = currentChannel.getProperties().getMetaDataColumns();
         metaDataColumns.clear();
+        metaDataColumns.addAll(getMetaDataTableColumns());
+    }
+
+    private List<MetaDataColumn> getMetaDataTableColumns() {
+        DefaultTableModel model = (DefaultTableModel) metaDataTable.getModel();
+        List<MetaDataColumn> metaDataColumns = new ArrayList<MetaDataColumn>();
 
         for (int i = 0; i < model.getRowCount(); i++) {
             MetaDataColumn column = new MetaDataColumn();
-            column.setName((String) model.getValueAt(i, 0));
+            column.setName(StringUtils.defaultString((String) model.getValueAt(i, 0)));
             column.setType((MetaDataColumnType) model.getValueAt(i, 1));
             column.setMappingName((String) model.getValueAt(i, 2));
 
             metaDataColumns.add(column);
         }
+
+        return metaDataColumns;
     }
 
     /**
@@ -1198,7 +1204,7 @@ public class ChannelSetup extends JPanel {
                     return false;
                 }
 
-                if (columnName.equalsIgnoreCase("MESSAGE_ID") || columnName.equalsIgnoreCase("METADATA_ID")) {
+                if (MetaDataColumnFile.isReservedName(columnName)) {
                     parent.alertWarning(parent, columnName + " is a reserved keyword and cannot be used as a column name in the custom metadata table.");
                     return false;
                 }
@@ -2168,8 +2174,8 @@ public class ChannelSetup extends JPanel {
 
             public AlphaNumericCellEditor() {
                 super();
-                MirthFieldConstraints constraints = new MirthFieldConstraints("^[a-zA-Z_0-9]*$");
-                constraints.setLimit(30);
+                MirthFieldConstraints constraints = new MirthFieldConstraints(MetaDataColumnFile.NAME_REGEX);
+                constraints.setLimit(MetaDataColumnFile.MAX_NAME_LENGTH);
                 getTextField().setDocument(constraints);
             }
 
@@ -2203,6 +2209,22 @@ public class ChannelSetup extends JPanel {
             @Override
             public void actionPerformed(ActionEvent evt) {
                 deleteMetaDataButtonActionPerformed(evt);
+            }
+        });
+
+        importMetaDataButton = new JButton("Import");
+        importMetaDataButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent evt) {
+                importMetaDataButtonActionPerformed(evt);
+            }
+        });
+
+        exportMetaDataButton = new JButton("Export");
+        exportMetaDataButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent evt) {
+                exportMetaDataButtonActionPerformed(evt);
             }
         });
 
@@ -2440,6 +2462,8 @@ public class ChannelSetup extends JPanel {
         archiveCheckBox.setToolTipText("<html>If checked and the data pruner and archiver are enabled, messages<br />in this channel will be archived before being pruned.</html>");
         
         pruneErroredMessagesCheckBox.setToolTipText("<html>If checked and the data pruner is enabled,<br />errored messages in this channel will be pruned.</html>");
+        importMetaDataButton.setToolTipText("Import custom metadata columns from an XML file.");
+        exportMetaDataButton.setToolTipText("Export the custom metadata columns in this table to an XML file.");
         revertMetaDataButton.setToolTipText("<html>Revert the custom metadata settings to the last save.<br>This option allows you to undo your metadata changes without affecting the rest of the channel.</html>");
         waitForPreviousCheckbox.setToolTipText("<html>Wait for the previous destination to finish before processing the current destination.<br/>Each destination connector for which this is not selected marks the beginning of a destination chain,<br/>such that all chains execute asynchronously, but each destination within a particular chain executes in order.<br/>This option has no effect on the first destination connector, which always marks the beginning of the first chain.</html>");
     }
@@ -2503,8 +2527,10 @@ public class ChannelSetup extends JPanel {
         
         customMetadataPanel.setLayout(new MigLayout("insets 0 10 10 10, novisualpadding, hidemode 3, fill, gap 6", "[grow][]"));
         customMetadataPanel.add(metaDataScrollPane, "sy, grow");
-        customMetadataPanel.add(addMetaDataButton, "top, sg button, flowy, split 2");
+        customMetadataPanel.add(addMetaDataButton, "top, sg button, flowy, split 4");
         customMetadataPanel.add(deleteMetaDataButton, "sg button");
+        customMetadataPanel.add(importMetaDataButton, "sg button");
+        customMetadataPanel.add(exportMetaDataButton, "sg button");
         customMetadataPanel.add(revertMetaDataButton, "newline, bottom, sg button");
 
         descriptionPanel.setLayout(new MigLayout("insets 0 10 10 10, novisualpadding, hidemode 3, fill"));
@@ -2514,7 +2540,7 @@ public class ChannelSetup extends JPanel {
         summaryPanel.add(channelPropertiesPanel, "growx, sx");
         summaryPanel.add(messageStoragePanel, "newline, w 420!, h 230!, split 2");
         summaryPanel.add(messagePruningPanel, "growx, pushx, h 230!");
-        summaryPanel.add(customMetadataPanel, "newline, growx, sx, h 150!");
+        summaryPanel.add(customMetadataPanel, "newline, growx, sx, h 160!");
         summaryPanel.add(descriptionPanel, "newline, sx, grow");
 
         sourcePanel.setLayout(new MigLayout("insets 12, novisualpadding, hidemode 3, fill, gap 6", "[]12[]", "[][grow]"));
@@ -2826,6 +2852,78 @@ public class ChannelSetup extends JPanel {
         revertMetaDataButton.setEnabled(true);
 
         parent.setSaveEnabled(true);
+    }
+
+    private void importMetaDataButtonActionPerformed(ActionEvent evt) {
+        stopMetaDataTableEditing();
+
+        String content = parent.browseForFileString("XML");
+        if (content == null) {
+            return;
+        }
+
+        List<MetaDataColumn> importedColumns;
+        try {
+            importedColumns = MetaDataColumnFile.fromXml(content);
+        } catch (IllegalArgumentException e) {
+            parent.alertError(parent, "Unable to import custom metadata. " + e.getMessage());
+            return;
+        }
+
+        DefaultTableModel model = (DefaultTableModel) metaDataTable.getModel();
+        List<MetaDataColumn> newColumns = importedColumns;
+        List<String> conflicts = new ArrayList<String>();
+
+        if (model.getRowCount() > 0) {
+            Object[] options = { "Append", "Replace", "Cancel" };
+            int option = JOptionPane.showOptionDialog(parent, "This channel already has custom metadata columns.\nAppend adds the columns that are not in the table. Replace removes the current columns first.", "Import Custom Metadata", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+
+            if (option == 0) {
+                List<MetaDataColumn> existingColumns = getMetaDataTableColumns();
+                newColumns = MetaDataColumnFile.findNewColumns(existingColumns, importedColumns);
+                conflicts = MetaDataColumnFile.findConflicts(existingColumns, importedColumns);
+            } else if (option == 1) {
+                model.setNumRows(0);
+            } else {
+                return;
+            }
+        }
+
+        for (MetaDataColumn column : newColumns) {
+            model.addRow(new Object[] { column.getName(), column.getType(),
+                    column.getMappingName() });
+        }
+
+        if (!newColumns.isEmpty()) {
+            revertMetaDataButton.setEnabled(true);
+            parent.setSaveEnabled(true);
+        }
+
+        if (!conflicts.isEmpty()) {
+            parent.alertWarning(parent, "These columns are already in the table with a different type or variable mapping, and were not changed:\n" + StringUtils.join(conflicts, "\n"));
+        } else if (newColumns.isEmpty()) {
+            parent.alertInformation(parent, "All columns in the file are already in the table.");
+        }
+    }
+
+    private void exportMetaDataButtonActionPerformed(ActionEvent evt) {
+        stopMetaDataTableEditing();
+
+        String columnsXML;
+        try {
+            columnsXML = MetaDataColumnFile.toXml(getMetaDataTableColumns());
+        } catch (IllegalArgumentException e) {
+            parent.alertWarning(parent, "Unable to export custom metadata. " + e.getMessage());
+            return;
+        }
+
+        parent.exportFile(columnsXML, StringUtils.trim(nameField.getText() + " Custom Metadata"), "XML", "Custom metadata");
+    }
+
+    private void stopMetaDataTableEditing() {
+        if (metaDataTable.isEditing()) {
+            metaDataTable.getCellEditor().stopCellEditing();
+        }
     }
 
     private void encryptMessagesCheckBoxActionPerformed(ActionEvent evt) {
@@ -3393,6 +3491,8 @@ public class ChannelSetup extends JPanel {
     private JScrollPane metaDataScrollPane;
     private JButton addMetaDataButton;
     private JButton deleteMetaDataButton;
+    private JButton importMetaDataButton;
+    private JButton exportMetaDataButton;
     private JButton revertMetaDataButton;
 
     // Channel Description

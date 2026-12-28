@@ -5,6 +5,12 @@
 // (mirrors server/build.xml).
 
 import java.text.SimpleDateFormat
+import javax.inject.Inject
+
+abstract class StageSetupTask extends DefaultTask {
+    @Inject
+    abstract FileSystemOperations getFsOps()
+}
 
 dependencies {
     implementation libs.bundles.server.main
@@ -409,6 +415,16 @@ def serverExtensions = [
 
 def extensionTasks = []
 def projectVersion = version
+def versionText = projectVersion.toString()
+def replaceVersionToken = { files ->
+    files.each { targetFile ->
+        def content = targetFile.getText(java.nio.charset.Charset.defaultCharset().name())
+        def replaced = content.replace('@mirthversion', versionText)
+        if (replaced != content) {
+            targetFile.setText(replaced, java.nio.charset.Charset.defaultCharset().name())
+        }
+    }
+}
 
 serverExtensions.each { extension ->
     def name = extension.name
@@ -419,13 +435,12 @@ serverExtensions.each { extension ->
         // The replaced version is part of the output; without this input a
         // version bump would leave stale @mirthversion XML on disk.
         inputs.property 'version', projectVersion
+        def xmlFiles = fileTree(dir: extensionDir, include: '*.xml')
         from("src/main/resources/${extension.pkg}") { include '*.xml' }
         into extensionDir
-        // In-place token replace after copying, like the Ant <replace>
-        // task; a content filter would normalize line endings.
+        // Replace in place because a line-based filter would normalize line endings.
         doLast {
-            ant.replace(dir: extensionDir, includes: '*.xml',
-                    token: '@mirthversion', value: projectVersion)
+            replaceVersionToken(xmlFiles)
         }
     }
 
@@ -504,10 +519,20 @@ def userApiJavadoc = tasks.register('userApiJavadoc') {
     dependsOn syncDonkeyLibs
     doLast {
         outDir.mkdirs()
+        def classpath = (configurations.compileClasspath + fileTree(dir: 'lib', include: '**/*.jar')).asPath
+        def escapedClasspath = classpath.replace('\\', '\\\\').replace('"', '\\"')
+                .replace('\n', '\\n').replace('\r', '\\r').replace('\t', '\\t').replace('\f', '\\f')
+        def argFile = new File(temporaryDir, 'javadoc-classpath.args')
+        // Javadoc reads argument files using its default charset (UTF-8 since Java 18).
+        def javadocEncoding = JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_18)
+                ? 'UTF-8' : System.getProperty('native.encoding', java.nio.charset.Charset.defaultCharset().name())
+        java.nio.file.Files.newBufferedWriter(argFile.toPath(), java.nio.charset.Charset.forName(javadocEncoding)).withCloseable {
+            it.write("-classpath\n\"${escapedClasspath}\"\n")
+        }
         def cmd = [new File(System.getProperty('java.home'), 'bin/javadoc').absolutePath,
                    '-d', outDir.absolutePath,
                    '-notimestamp',
-                   '-classpath', (configurations.compileClasspath + fileTree(dir: 'lib', include: '**/*.jar')).asPath,
+                   "@${argFile.absolutePath}".toString(),
                    '-sourcepath', file('src/main/java').absolutePath,
                    '-link', 'https://docs.oracle.com/en/java/javase/17/docs/api/',
                    '-bottom', '\n\t\t\t\tLicensed under the <a href="https://www.mozilla.org/MPL/2.0/">Mozilla Public License 2.0</a>.\n\t\t\t',
@@ -531,15 +556,18 @@ def userApiJavadoc = tasks.register('userApiJavadoc') {
 // Many sources merge into the shared setup/ tree, the way the Ant
 // create-setup target assembled it. A single untracked staging task does
 // those copies; the jars below keep precise tracked outputs.
-def stageSetup = tasks.register('stageSetup') {
+def stageSetup = tasks.register('stageSetup', StageSetupTask) {
     description = 'Stages libs, conf, html, extensions, docs, and module artifacts into server/setup.'
+    def appdataDir = layout.projectDirectory.dir('setup/appdata')
+    def htmlFiles = fileTree(dir: 'setup/public_html', include: '*.html')
+    def fsOps = getFsOps()
     dependsOn syncDonkeyLibs, createServerExtensions, userApiJavadoc,
               ':client:assemble', ':client:prepareClientLibs', ':client:writeArtifactInventory',
               ':command:cliJar', ':command:cliLauncherJar', ':command:prepareCliLibs',
               ':command:writeArtifactInventory'
     outputs.upToDateWhen { false }
     doLast {
-        project.delete('setup/appdata')
+        fsOps.delete { spec -> spec.delete(appdataDir) }
         ['conf', 'extensions', 'public_html', 'public_api_html', 'server-lib', 'client-lib',
          'cli-lib', 'logs', 'docs', 'server-launcher-lib'].each { file("setup/${it}").mkdirs() }
 
@@ -577,8 +605,7 @@ def stageSetup = tasks.register('stageSetup') {
             s.from('public_html') { exclude 'Thumbs.db' }
             s.into 'setup/public_html'
         }
-        ant.replace(dir: 'setup/public_html', includes: '*.html',
-                token: '@mirthversion', value: projectVersion)
+        replaceVersionToken(htmlFiles)
         sync { s ->
             s.from('public_api_html') { exclude 'Thumbs.db' }
             s.into 'setup/public_api_html'
@@ -731,6 +758,7 @@ def setupContent = [stageSetup, serverJar, dbconfJar, launcherJar,
 
 def signSetupJars = tasks.register('signSetupJars') {
     description = 'Adds JWS manifest attributes and signs the client-lib and extension jars.'
+    def projectDir = layout.projectDirectory.asFile
     dependsOn setupContent
     onlyIf { !rootProject.disableSigning }
     outputs.upToDateWhen { false }
@@ -764,7 +792,11 @@ def signSetupJars = tasks.register('signSetupJars') {
         def signingProp = { String name ->
             providers.gradleProperty(name).getOrNull() ?: keystoreProps.getProperty(name)
         }
-        def tsa = signingProp('signingTsa') ?: 'http://timestamp.digicert.com'
+        def signingValue = { String name ->
+            def value = signingProp(name)
+            value == null ? null : value.replace('${basedir}', projectDir.absolutePath)
+        }
+        def tsa = signingValue('signingTsa') ?: 'http://timestamp.digicert.com'
 
         if (!signingProp('key.storepass')) {
             throw new GradleException("key.storepass is not set; add it to ${keystoreFile} " +
@@ -798,39 +830,63 @@ def signSetupJars = tasks.register('signSetupJars') {
             }
         }
 
-        if (signingProp('cert') == 'ca') {
-            logger.lifecycle 'Signing with CA certificate'
-            signJars.each { jarFile ->
-                withRetry {
-                    ant.signjar(jar: jarFile.absolutePath,
-                            alias: signingProp('key.alias'),
-                            storepass: signingProp('key.storepass'),
-                            storetype: signingProp('key.storetype'),
-                            providerclass: signingProp('key.providerclass'),
-                            providerarg: signingProp('key.providerarg'),
-                            tsaurl: tsa) {
-                        arg(value: '-certchain')
-                        arg(value: signingProp('key.certchain'))
-                        sysproperty(key: 'jsse.enableSNIExtension', value: 'false')
-                        sysproperty(key: 'https.protocols', value: 'TLSv1.2,TLSv1.1')
-                    }
+        def caSigning = signingProp('cert') == 'ca'
+        def alias = signingValue('key.alias')
+        def storepass = signingValue('key.storepass')
+        def keypass = caSigning ? null : signingValue('key.keypass')
+        if (!alias) {
+            throw new GradleException('key.alias is not set for JAR signing')
+        }
+        def args = [new File(System.getProperty('java.home'), 'bin/jarsigner').absolutePath,
+                    '-J-Djsse.enableSNIExtension=false', '-J-Dhttps.protocols=TLSv1.3,TLSv1.2',
+                    '-tsa', tsa]
+        def storetype = signingValue('key.storetype')
+        if (storetype) {
+            args.addAll(['-storetype', storetype])
+        }
+        if (caSigning) {
+            def providerclass = signingValue('key.providerclass')
+            def providerarg = signingValue('key.providerarg')
+            def certchain = signingValue('key.certchain')
+            if (!certchain) {
+                throw new GradleException('key.certchain is not set for CA JAR signing')
+            }
+            if (providerclass) {
+                args.addAll(['-providerClass', providerclass])
+                if (providerarg) {
+                    args.addAll(['-providerArg', providerarg])
                 }
             }
+            args.addAll(['-certchain', certchain])
+            logger.lifecycle 'Signing with CA certificate'
         } else {
+            def keystore = signingValue('key.keystore')
+            if (keystore) {
+                def keystorePath = new File(keystore)
+                if (!keystorePath.isAbsolute()) {
+                    keystorePath = new File(projectDir, keystore)
+                }
+                args.addAll(['-keystore', keystorePath.exists() ? keystorePath.absolutePath : keystore])
+            }
+            args.addAll(['-digestalg', 'SHA-256'])
             logger.lifecycle 'Signing with self-signed certificate'
-            signJars.each { jarFile ->
-                withRetry {
-                    ant.signjar(jar: jarFile.absolutePath,
-                            alias: signingProp('key.alias'),
-                            keystore: signingProp('key.keystore'),
-                            storepass: signingProp('key.storepass'),
-                            keypass: signingProp('key.keypass'),
-                            storetype: signingProp('key.storetype'),
-                            tsaurl: tsa,
-                            digestalg: 'SHA-256') {
-                        sysproperty(key: 'jsse.enableSNIExtension', value: 'false')
-                        sysproperty(key: 'https.protocols', value: 'TLSv1.2,TLSv1.1')
+        }
+
+        signJars.each { jarFile ->
+            withRetry {
+                def cmd = args + [jarFile.absolutePath, alias]
+                def proc = new ProcessBuilder(cmd).directory(projectDir).redirectErrorStream(true).start()
+                // Feed passwords on standard input rather than exposing them in process arguments.
+                proc.outputStream.withWriter(java.nio.charset.Charset.defaultCharset().name()) { writer ->
+                    writer.write(storepass + '\n')
+                    if (keypass != null) {
+                        writer.write(keypass + '\n')
                     }
+                }
+                def out = proc.inputStream.text
+                def exitCode = proc.waitFor()
+                if (exitCode != 0) {
+                    throw new GradleException("jarsigner failed for ${jarFile.name} (exit ${exitCode}):\n${out}")
                 }
             }
         }

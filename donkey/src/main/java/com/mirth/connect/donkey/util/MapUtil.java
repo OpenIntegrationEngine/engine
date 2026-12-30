@@ -41,7 +41,7 @@ public class MapUtil {
                             valueXML = serializer.serialize(entry.getValue());
                         } catch (Exception e) {
                             logger.warn("Non-serializable value found in map, converting value to string with key: " + entry.getKey());
-                            valueXML = String.valueOf((entry.getValue() == null) ? "" : entry.getValue().toString());
+                            valueXML = serializer.serialize(String.valueOf((entry.getValue() == null) ? "" : entry.getValue().toString()));
                         }
                     }
 

@@ -30,6 +30,7 @@ import com.mirth.connect.donkey.util.MapUtil;
 import com.mirth.connect.model.converters.ObjectXMLSerializer;
 import com.mirth.connect.server.userutil.DatabaseConnection;
 import com.mirth.connect.server.userutil.DatabaseConnectionFactory;
+import com.mirth.connect.donkey.model.message.InvalidMapValue;
 
 public class MapUtilTest {
 
@@ -98,6 +99,37 @@ public class MapUtilTest {
             } catch (IOException e) {
                 System.out.println("Unable to delete testing derby database MapUtilTestDB.");
             }
+        }
+    }
+
+    @Test
+public void testInvalidMapValueWithNonSerializableValue() throws Exception {
+    Map<String, Object> map = new HashMap<String, Object>();
+
+    map.put("invalid", new InvalidMapValue("<string>original</string>"));
+
+    Socket socket = new Socket();
+    map.put("socket", socket);
+
+    String result = MapUtil.serializeMap(ObjectXMLSerializer.getInstance(), map);
+
+    DonkeyElement resultElement = new DonkeyElement(result);
+
+    DonkeyElement socketEntry = null;
+
+    for (DonkeyElement entry : resultElement.getChildElements()) {
+        if ("socket".equals(entry.getChildElements().get(0).getTextContent())) {
+            socketEntry = entry;
+            break;
+        }
+    }
+
+            if (socketEntry == null) {
+                throw new AssertionError("Socket entry was not found");
+            }
+
+            assertEquals("string", socketEntry.getChildElements().get(1).getNodeName());
+            assertEquals(socket.toString(), socketEntry.getChildElements().get(1).getTextContent());
         }
     }
 }

@@ -112,7 +112,7 @@ derby = { module = "org.apache.derby:derby", version.ref = "derby" }
 derbytools = { module = "org.apache.derby:derbytools", version.ref = "derby" }
 ecj = { module = "org.eclipse.jdt:ecj", version = "3.19.0" }
 error-prone-annotations = { module = "com.google.errorprone:error_prone_annotations", version = "2.3.4" }
-failureaccess = { module = "com.google.guava:failureaccess", version = "1.0.1" }
+failureaccess = { module = "com.google.guava:failureaccess", version = "1.0.3" }
 fastinfoset = { module = "com.sun.xml.fastinfoset:FastInfoset", version = "1.2.13" }
 flying-saucer-core = { module = "org.xhtmlrenderer:flying-saucer-core", version.ref = "flying-saucer" }
 flying-saucer-pdf = { module = "org.xhtmlrenderer:flying-saucer-pdf", version.ref = "flying-saucer" }
